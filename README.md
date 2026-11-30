@@ -232,6 +232,25 @@ agentguard log verify               # prove the log was not tampered with
 agentguard report --format md       # findings by OWASP category and rule
 ```
 
+### Admin dashboard
+
+```bash
+agentguard dashboard            # opens http://127.0.0.1:8700
+agentguard dashboard --demo     # try it on a sample log built from the incident replays
+```
+
+A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it.
+
+![Agent Guard admin dashboard](docs/dashboard.png)
+
+* **Overview:** calls checked, blocked, sent to a human and flagged; decisions over time; findings by rule and by OWASP Agentic Top 10 category; the latest calls that need attention; activity per agent and tool.
+* **Events:** every audited call, newest first, filterable by time range, decision, severity, agent, tool, rule and free text. Click one for its findings (with OWASP and MITRE ATLAS ids and evidence), the masked arguments and its place in the hash chain.
+* **Sessions:** sessions ranked by their worst finding, each with a step-by-step timeline.
+* **Policy:** the mode, rules, allow-lists and rate limits in effect, plus the policy file itself.
+* **Integrity:** the header runs `log verify` on every change and turns red if a record was edited, removed or reordered.
+
+It refreshes by itself when the log changes. It needs nothing beyond the package (standard library server, one self-contained page, no CDN), so it works offline. By default it listens only on 127.0.0.1 and refuses requests whose `Host` header isn't local. With `--host 0.0.0.0` it requires an access token and prints a link that includes it; an SSH tunnel to the local port is the safer way to reach it from another machine. Use `--path` for another log and `--policy` for another policy file.
+
 ## The incident replay benchmark
 
 `src/agentguard/scenarios/` holds real incidents rebuilt as safe tool-call traces (defanged hosts, no payloads) plus normal sessions that must stay quiet. `agentguard replay` scores both. CI runs it on every push, so a rule change that misses an incident, or starts flagging normal work, fails the build. To add an incident, add a YAML scenario with its source link.
@@ -249,7 +268,7 @@ agentguard report --format md       # findings by OWASP category and rule
 
 1. Measure the classifier stage and a live-agent run with a real model
 2. Short-lived, task-scoped credential broker
-3. Web dashboard, plus OpenTelemetry and SIEM export
+3. OpenTelemetry and SIEM export (the local admin dashboard is done: `agentguard dashboard`)
 4. Pre-install scanner for skills, MCP servers and model files
 5. A2A and Google ADK adapters; a real-Cursor end-to-end test
 

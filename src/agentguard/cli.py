@@ -245,6 +245,50 @@ def report(path: str | None, fmt: str) -> None:
 
 
 @main.command()
+@click.option("--path", type=click.Path(), help="Audit log to show (default ~/.agentguard/audit.jsonl).")
+@click.option("--policy", "policy_path", type=click.Path(exists=True), help="Policy file to show (default: the one agents here would load).")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Address to listen on. Anything but localhost requires a token.")
+@click.option("--port", default=8700, show_default=True, type=int)
+@click.option("--token", envvar="AGENTGUARD_DASHBOARD_TOKEN", help="Require this access token (generated automatically off localhost).")
+@click.option("--demo", is_flag=True, help="Show a sample log built from the incident replay scenarios instead of yours.")
+@click.option("--open/--no-open", "open_browser", default=True, show_default=True, help="Open the dashboard in a browser.")
+def dashboard(path: str | None, policy_path: str | None, host: str, port: int, token: str | None, demo: bool, open_browser: bool) -> None:
+    """Open the admin dashboard: blocked and flagged calls, sessions, rules and policy.
+
+    Runs locally on the standard library, reads the audit log and never changes it.
+    """
+    from .dashboard.server import DashboardConfig, configure_access, make_server
+    if demo:
+        import tempfile
+        from .dashboard.demo import write_demo_log
+        path = str(write_demo_log(Path(tempfile.mkdtemp(prefix="agentguard-demo-")) / "audit.jsonl"))
+        click.echo(f"Demo log with sample incidents written to {path}")
+    token, hosts = configure_access(host, token)
+    cfg = DashboardConfig(log_path=path, policy_path=policy_path, policy_from=str(Path.cwd()), token=token, allowed_hosts=hosts)
+    try:
+        srv = make_server(host, port, cfg)
+    except OSError as exc:
+        raise click.ClickException(f"cannot listen on {host}:{port} ({exc.strerror}); try --port")
+    shown = "127.0.0.1" if host in ("0.0.0.0", "") else host
+    shown = f"[{shown}]" if ":" in shown else shown
+    url = f"http://{shown}:{srv.server_address[1]}/" + (f"?token={token}" if token else "")
+    click.echo(f"Agent Guard dashboard on {url}")
+    click.echo(f"  Audit log: {cfg.reader.path}")
+    if hosts is None:
+        click.secho("  Listening beyond this machine: anyone with the link can read the audit log. Prefer an SSH tunnel.", fg="yellow")
+    click.echo("  Press Ctrl+C to stop.")
+    if open_browser:
+        import webbrowser
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+
+
+@main.command()
 @click.option("--force", is_flag=True, help="Overwrite an existing file.")
 def init(force: bool) -> None:
     """Write a starter .agentguard.yaml policy in this folder."""
