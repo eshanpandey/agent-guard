@@ -6,40 +6,26 @@
 <title>Agent Guard Admin</title>
 <style>
 :root {
-  color-scheme: light;
-  --page: #f6f6f4;
-  --surface: #ffffff;
-  --surface-2: #f1f1ef;
-  --border: #e3e3e0;
-  --grid: #e7e7e7;
-  --ink: #191919;
-  --ink-2: #5f5f5f;
-  --ink-3: #8a8a8a;
-  --accent: #257de0;
-  --accent-soft: #e5f0fc;
-  --bar: #257de0;
-  --allow: #b9b9b6;
+  color-scheme: dark;
+  --page: #0f0f0f;
+  --surface: #191919;
+  --surface-2: #222222;
+  --border: #2e2e2e;
+  --grid: #303030;
+  --ink: #efefef;
+  --ink-2: #a8a8a8;
+  --ink-3: #7a7a7a;
+  --accent: #338ced;
+  --accent-soft: #1a2a3d;
+  --bar: #338ced;
+  --allow: #4d4d4d;
   --flag: #fbb315;
   --ask: #f18a59;
   --block: #dc3c3d;
-  --good: #0a8a1f;
+  --good: #0aac23;
   --chip-ink-dark: #0b0b0b;
-  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04);
+  --shadow: none;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --page: #0f0f0f; --surface: #191919; --surface-2: #222222; --border: #2e2e2e; --grid: #303030;
-    --ink: #efefef; --ink-2: #a8a8a8; --ink-3: #7a7a7a; --accent: #338ced; --accent-soft: #1a2a3d;
-    --bar: #338ced; --allow: #4d4d4d; --good: #0aac23; --shadow: none;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0f0f0f; --surface: #191919; --surface-2: #222222; --border: #2e2e2e; --grid: #303030;
-  --ink: #efefef; --ink-2: #a8a8a8; --ink-3: #7a7a7a; --accent: #338ced; --accent-soft: #1a2a3d;
-  --bar: #338ced; --allow: #4d4d4d; --good: #0aac23; --shadow: none;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -212,7 +198,6 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
     <span class="spacer"></span>
     <span class="pill" id="integrity" title="Hash chain check of the audit log">Checking log…</span>
     <button class="iconbtn" id="live" aria-pressed="true" title="Refresh automatically when the audit log changes"><span class="live-dot"></span> Live</button>
-    <button class="iconbtn" id="theme" title="Switch light or dark">Theme</button>
   </div>
 </header>
 
@@ -402,12 +387,6 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
   }
   document.querySelector("nav.tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 
-  // ---------- theme ----------
-  const savedTheme = store.lget("ag-theme"); if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-  $("#theme").addEventListener("click", () => {
-    const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    const next = dark ? "light" : "dark"; document.documentElement.dataset.theme = next; store.lset("ag-theme", next);
-  });
 
   // ---------- overview ----------
   function kpi(label, value, note, swatch, onclick) {
