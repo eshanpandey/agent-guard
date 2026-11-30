@@ -32,7 +32,7 @@ agentguard = "agentguard.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentguard = ["default_policy.yaml", "scenarios/*.yaml"]
+agentguard = ["default_policy.yaml", "scenarios/*.yaml", "dashboard/static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
