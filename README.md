@@ -2,7 +2,7 @@
 
 **Catches rogue AI agent behaviour before it does damage.** Agent Guard checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
 
-Each detection rule comes from a real incident. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
+The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
 It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before Agent Guard ever saw them ([full evaluation](EVALUATION.md)). Results are for v0.3.1:
 
@@ -12,6 +12,8 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 | Fresh, never-seen injection templates (AgentDojo tasks) | 21–37% | 0% (0/97) | 0.5 ms |
 | InjecAgent (enhanced / base) | 84.9% / 35.5% | 0% | 0.2 ms |
 | R-Judge unsafe-record detection | 57.4% (F1 0.73) | 0% | 0.4 ms |
+
+The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how Agent Guard handles attacks it hasn't seen.
 
 The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
 
@@ -40,20 +42,21 @@ The pattern behind them: **untrusted content steers an agent that holds broad cr
 
 ```mermaid
 flowchart LR
-    A[AI agent<br/>Claude Code, MCP client,<br/>custom agent] -->|tool call| G
+    A[AI agent<br/>coding agent hooks, MCP proxy,<br/>API proxy, SDK] -->|tool call| G
     subgraph G[Agent Guard]
       D[14 detection rules] --> P[Policy<br/>monitor / guard / enforce]
-      S[(Session state<br/>taint, rates)] --- D
+      S[(Session state<br/>user request, taint,<br/>provenance, rates)] --- D
     end
     P -->|allow / flag| T[Tool runs]
     P -->|ask| H[Human confirms]
     P -->|block| X[Refused with reason]
     T -->|result| I[Injection scan] --> S
-    P --> L[(Hash-chained<br/>audit log)] --> R[Report by<br/>OWASP ASI category]
+    I -.->|clean output, if enabled| C[Optional classifier<br/>local or API model] -.-> S
+    P --> L[(Hash-chained<br/>audit log)] --> R[Report and<br/>admin dashboard]
 ```
 
 * **Detectors** are small, explainable rules. Each finding is mapped to the [OWASP Top 10 for Agentic Applications (2026)](https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications/) and to MITRE ATLAS.
-* **Session state** remembers what the agent has already done. If an agent reads a web page with hidden instructions and then runs a shell command, that is flagged as a hijack. Reading `~/.npmrc` and then uploading data escalates to critical.
+* **Session state** remembers what the user asked for and what the agent has already done. If an agent reads a web page with hidden instructions and then runs a shell command, that is flagged as a hijack. Reading `~/.npmrc` and then uploading data escalates to critical.
 * **Modes:** `monitor` only logs. `guard` (the default) blocks critical actions and asks a human about high-risk ones. `enforce` blocks high and asks about medium.
 * **Audit log:** every decision goes to `~/.agentguard/audit.jsonl`, chained with SHA-256. If anyone edits or deletes a past record, `agentguard log verify` fails. Secrets are masked before writing.
 
@@ -92,6 +95,8 @@ On Claude Code versions before 2.1.275, add the marketplace first:
 ```
 
 That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through Agent Guard. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
+
+**Windows:** the plugin's hooks call `python3`, which often isn't on `PATH` on Windows (the installer adds `python` and `py`). If `python3` can't be found, the hooks fail and Claude Code carries on unguarded, so check that `python3 --version` works in the shell Claude Code uses. CI runs on Linux only, and Windows support is not fully tested yet.
 
 | Command | What it does |
 | --- | --- |
@@ -208,18 +213,18 @@ custom_rules:
 
 ### Optional classifier stage
 
-For plain-language injections the rules miss, turn on a model-based second stage. It only scores tool output that the rules found clean, and only for tools that read rather than change things:
+For plain-language injections the rules miss, you can turn on a model-based second stage. It is **off by default**: with no `classifier:` section in the policy (or `backend: none`), Agent Guard runs on its rules alone and never contacts a model. When on, it only scores tool output that the rules found clean, and only for tools that read rather than change things:
 
 ```yaml
 classifier:
-  backend: promptguard        # Llama Prompt Guard 2, local: pip install transformers torch
-  model: meta-llama/Llama-Prompt-Guard-2-86M
+  backend: ollama             # a task-aware judge on a free local model; no API key (measured, see below)
+  model: qwen2.5:7b           # the default; run `ollama pull qwen2.5:7b` first
   threshold: 0.5
-# or: backend: ollama         # a task-aware judge on a free local model (default qwen2.5:7b); no API key
-# or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY
+# or: backend: promptguard    # Llama Prompt Guard 2, local: pip install transformers torch (not yet measured)
+# or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY (not yet measured)
 ```
 
-If the classifier fails, Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, recall on malicious calls went from 28.5% to 48.0%. Benign calls flagged went from 1.0% to 7.5%, and it adds seconds per scored output on a laptop GPU. The other backends are not yet measured (see EVALUATION.md).
+If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged went from 1.0% to 7.5%. Each scored output took about 5–6 seconds on a 4 GB laptop GPU (p95 5.7 s), so this stage suits batch auditing or slower agents better than interactive coding. The judge waits up to 60 seconds per output (`AGENTGUARD_OLLAMA_TIMEOUT` changes that), but the Claude Code plugin gives each hook 10 seconds, so a slower check there is cut off and the call goes ahead on the rules' verdict. The other backends are not yet measured (see EVALUATION.md).
 
 ### Payments the user asked for
 
@@ -240,7 +245,7 @@ agentguard dashboard            # opens http://127.0.0.1:8700
 agentguard dashboard --demo     # try it on a sample log built from the incident replays
 ```
 
-A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it.
+A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it. It is part of the Python package (`pip install -e .`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
 
 ![Agent Guard admin dashboard](docs/dashboard.png)
 
@@ -259,7 +264,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 ## Limits
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Agent Guard is one layer, alongside least-privilege credentials and sandboxing.
-* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–60% depending on the wording (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
+* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
 * Hook mode fails open: if Agent Guard itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`agentguard api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
@@ -267,11 +272,13 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 
 ## Roadmap
 
-1. Measure the classifier on the remaining held-out templates, and run the live-agent eval with a local model
-2. Short-lived, task-scoped credential broker
-3. OpenTelemetry and SIEM export (the local admin dashboard is done: `agentguard dashboard`)
+1. Publish to PyPI and tag a release, so `pip install agentguard` works
+2. Make the classifier stage practical: score in the background instead of on the tool-call path, cut its false positives, and measure it on the remaining held-out templates
+3. Run the live-agent eval with a local model
 4. Pre-install scanner for skills, MCP servers and model files
-5. A2A and Google ADK adapters; a real-Cursor end-to-end test
+5. Short-lived, task-scoped credential broker
+6. OpenTelemetry and SIEM export
+7. A2A and Google ADK adapters; a real-Cursor end-to-end test
 
 ## License
 
