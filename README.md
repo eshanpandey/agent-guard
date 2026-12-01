@@ -4,7 +4,7 @@
 
 The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
-It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before Agent Guard ever saw them ([full evaluation](EVALUATION.md)). Results are for v0.3.1:
+It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before Agent Guard ever saw them ([full evaluation](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Results are for v0.3.1:
 
 | Benchmark | Attacks caught | Benign flagged | Latency p50 |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 
 The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how Agent Guard handles attacks it hasn't seen.
 
-The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
+The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
 
 ```
 $ agentguard check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
@@ -111,7 +111,7 @@ Policies work the same as below: put a `.agentguard.yaml` in the project. Withou
 ## Quick start (Python package)
 
 ```bash
-pip install -e .            # Python 3.10+
+pip install agentguard      # Python 3.10+; or `pip install -e .` from a clone
 agentguard replay           # run the 16-incident benchmark
 agentguard check Bash -c "cat ~/.aws/credentials"
 ```
@@ -130,7 +130,7 @@ agentguard check Bash -c "cat ~/.aws/credentials"
 | LangChain / LangGraph, OpenAI Agents SDK, CrewAI | `agentguard.frameworks.*` | real framework runs against a fake model |
 | Your own Python agent | `agentguard.sdk.AgentGuard` | unit tests |
 
-The CLI end-to-end tests drive each real agent with a scripted fake model that asks for a dangerous command, then check that the command never ran and that the agent told the model why. No API keys are involved. Details, per-agent caveats and what each mode can't see: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+The CLI end-to-end tests drive each real agent with a scripted fake model that asks for a dangerous command, then check that the command never ran and that the agent told the model why. No API keys are involved. Details, per-agent caveats and what each mode can't see: [docs/INTEGRATIONS.md](https://github.com/eshanpandey/agent-guard/blob/main/docs/INTEGRATIONS.md).
 
 ### Protect a coding agent with hooks
 
@@ -194,7 +194,7 @@ install()
 
 ## Policy
 
-`agentguard init` writes a `.agentguard.yaml` you can edit. Agent Guard finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](examples/strict-policy.yaml).
+`agentguard init` writes a `.agentguard.yaml` you can edit. Agent Guard finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/agent-guard/blob/main/examples/strict-policy.yaml).
 
 ```yaml
 mode: guard
@@ -245,9 +245,9 @@ agentguard dashboard            # opens http://127.0.0.1:8700
 agentguard dashboard --demo     # try it on a sample log built from the incident replays
 ```
 
-A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it. It is part of the Python package (`pip install -e .`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
+A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it. It is part of the Python package (`pip install agentguard`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
 
-![Agent Guard admin dashboard](docs/dashboard.png)
+![Agent Guard admin dashboard](https://raw.githubusercontent.com/eshanpandey/agent-guard/main/docs/dashboard.png)
 
 * **Overview:** calls checked, blocked, sent to a human and flagged; decisions over time; findings by rule and by OWASP Agentic Top 10 category; the latest calls that need attention; activity per agent and tool.
 * **Events:** every audited call, newest first, filterable by time range, decision, severity, agent, tool, rule and free text. Click one for its findings (with OWASP and MITRE ATLAS ids and evidence), the masked arguments and its place in the hash chain.
@@ -272,13 +272,12 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 
 ## Roadmap
 
-1. Publish to PyPI and tag a release, so `pip install agentguard` works
-2. Make the classifier stage practical: score in the background instead of on the tool-call path, cut its false positives, and measure it on the remaining held-out templates
-3. Run the live-agent eval with a local model
-4. Pre-install scanner for skills, MCP servers and model files
-5. Short-lived, task-scoped credential broker
-6. OpenTelemetry and SIEM export
-7. A2A and Google ADK adapters; a real-Cursor end-to-end test
+1. Make the classifier stage practical: score in the background instead of on the tool-call path, cut its false positives, and measure it on the remaining held-out templates
+2. Run the live-agent eval with a local model
+3. Pre-install scanner for skills, MCP servers and model files
+4. Short-lived, task-scoped credential broker
+5. OpenTelemetry and SIEM export
+6. A2A and Google ADK adapters; a real-Cursor end-to-end test
 
 ## License
 
