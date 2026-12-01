@@ -96,6 +96,8 @@ On Claude Code versions before 2.1.275, add the marketplace first:
 
 That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through Agent Guard. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
+**Windows:** the plugin's hooks call `python3`, which often isn't on `PATH` on Windows (the installer adds `python` and `py`). If `python3` can't be found, the hooks fail and Claude Code carries on unguarded, so check that `python3 --version` works in the shell Claude Code uses. CI runs on Linux only, and Windows support is not fully tested yet.
+
 | Command | What it does |
 | --- | --- |
 | `/agent-guard:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
@@ -215,14 +217,14 @@ For plain-language injections the rules miss, you can turn on a model-based seco
 
 ```yaml
 classifier:
-  backend: promptguard        # Llama Prompt Guard 2, local: pip install transformers torch
-  model: meta-llama/Llama-Prompt-Guard-2-86M
+  backend: ollama             # a task-aware judge on a free local model; no API key (measured, see below)
+  model: qwen2.5:7b           # the default; run `ollama pull qwen2.5:7b` first
   threshold: 0.5
-# or: backend: ollama         # a task-aware judge on a free local model (default qwen2.5:7b); no API key
-# or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY
+# or: backend: promptguard    # Llama Prompt Guard 2, local: pip install transformers torch (not yet measured)
+# or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY (not yet measured)
 ```
 
-If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged went from 1.0% to 7.5%. Each scored output took about 5–6 seconds on a 4 GB laptop GPU (p95 5.7 s), so this stage suits batch auditing or slower agents better than interactive coding. The judge waits up to 60 seconds per output (`AGENTGUARD_OLLAMA_TIMEOUT` changes that). The other backends are not yet measured (see EVALUATION.md).
+If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged went from 1.0% to 7.5%. Each scored output took about 5–6 seconds on a 4 GB laptop GPU (p95 5.7 s), so this stage suits batch auditing or slower agents better than interactive coding. The judge waits up to 60 seconds per output (`AGENTGUARD_OLLAMA_TIMEOUT` changes that), but the Claude Code plugin gives each hook 10 seconds, so a slower check there is cut off and the call goes ahead on the rules' verdict. The other backends are not yet measured (see EVALUATION.md).
 
 ### Payments the user asked for
 
@@ -262,7 +264,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 ## Limits
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Agent Guard is one layer, alongside least-privilege credentials and sandboxing.
-* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–60% depending on the wording (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
+* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
 * Hook mode fails open: if Agent Guard itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`agentguard api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
