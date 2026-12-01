@@ -1,0 +1,64 @@
+name: release
+# Push a tag like v0.3.1 to publish that version to PyPI and create a GitHub release.
+# Publishing uses PyPI trusted publishing (no token stored in GitHub): the PyPI project
+# trusts this repository, this workflow file and the "pypi" environment.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag matches every version number
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          py=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          init=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/agentguard/__init__.py)
+          plugin=$(python -c "import json;print(json.load(open('.claude-plugin/plugin.json'))['version'])")
+          market=$(python -c "import json;print(json.load(open('.claude-plugin/marketplace.json'))['plugins'][0]['version'])")
+          echo "tag=$tag pyproject=$py __init__=$init plugin=$plugin marketplace=$market"
+          for v in "$py" "$init" "$plugin" "$market"; do [ "$v" = "$tag" ] || { echo "::error::version mismatch"; exit 1; }; done
+      - run: pip install build twine -e ".[dev]"
+      - run: pytest -q
+      - run: agentguard replay
+      - run: python -m build
+      - run: twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/agentguard/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Agent Guard $GITHUB_REF_NAME" --generate-notes

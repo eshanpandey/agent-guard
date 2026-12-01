@@ -1,21 +1,34 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentguard"
 version = "0.3.1"
 description = "Detect and stop rogue AI agent behaviour: a runtime guard for Claude Code, MCP clients and custom agents."
-readme = "README.md"
-license = { text = "Apache-2.0" }
+readme = {file = "README.md", content-type = "text/markdown"}
+authors = [{ name = "Eshan Pandey" }]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["click>=8.1", "PyYAML>=6.0"]
 keywords = ["ai-safety", "ai-agents", "llm-security", "mcp", "owasp", "guardrails"]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Security",
-  "License :: OSI Approved :: Apache Software License",
 ]
+
+[project.urls]
+Homepage = "https://github.com/eshanpandey/agent-guard"
+Source = "https://github.com/eshanpandey/agent-guard"
+Issues = "https://github.com/eshanpandey/agent-guard/issues"
+Evaluation = "https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
