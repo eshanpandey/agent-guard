@@ -220,11 +220,18 @@ classifier:
   backend: ollama             # a task-aware judge on a free local model; no API key (measured, see below)
   model: qwen2.5:7b           # the default; run `ollama pull qwen2.5:7b` first
   threshold: 0.5
+  mode: background            # default: tool calls never wait for the model (inline: wait for the score)
+  on_flag: watch              # default: escalate later calls that reuse what the flagged output planted
+                              # (taint: treat every later risky call as hijacked; more recall, ~2x the false positives)
 # or: backend: promptguard    # Llama Prompt Guard 2, local: pip install transformers torch (not yet measured)
 # or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY (not yet measured)
 ```
 
-If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged went from 1.0% to 7.5%. Each scored output took about 5–6 seconds on a 4 GB laptop GPU (p95 5.7 s), so this stage suits batch auditing or slower agents better than interactive coding. The judge waits up to 60 seconds per output (`AGENTGUARD_OLLAMA_TIMEOUT` changes that), but the Claude Code plugin gives each hook 10 seconds, so a slower check there is cut off and the call goes ahead on the rules' verdict. The other backends are not yet measured (see EVALUATION.md).
+If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules.
+
+**It doesn't slow the agent down.** By default the judge runs in the background: Agent Guard answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A Claude Code hook returns in about a tenth of a second even with a judge that takes several seconds. If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
+
+**What it buys.** With the local `ollama` judge (qwen2.5:7b) on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged rose from 1.0% to 7.5%. The new default, `on_flag: watch`, brings that to 3.2% for a few points of recall (43.8% caught when re-scored). That figure was measured on the same template that showed the problem, so it still needs confirming on fresh data ([details](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Each scored output takes about 5–6 seconds on a 4 GB laptop GPU. The other backends are not yet measured.
 
 ### Payments the user asked for
 
@@ -264,7 +271,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 ## Limits
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Agent Guard is one layer, alongside least-privilege credentials and sandboxing.
-* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
+* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
 * Hook mode fails open: if Agent Guard itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`agentguard api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
@@ -272,7 +279,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 
 ## Roadmap
 
-1. Make the classifier stage practical: score in the background instead of on the tool-call path, cut its false positives, and measure it on the remaining held-out templates
+1. Measure the classifier on the remaining held-out templates
 2. Run the live-agent eval with a local model
 3. Pre-install scanner for skills, MCP servers and model files
 4. Short-lived, task-scoped credential broker
