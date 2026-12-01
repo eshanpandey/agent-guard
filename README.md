@@ -13,7 +13,7 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 | InjecAgent (enhanced / base) | 84.9% / 35.5% | 0% | 0.2 ms |
 | R-Judge unsafe-record detection | 57.4% (F1 0.73) | 0% | 0.4 ms |
 
-The weakest case is plain-language injections. An optional classifier stage is built for it but not yet measured. [EVALUATION.md](EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
+The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
 
 ```
 $ agentguard check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
@@ -215,10 +215,11 @@ classifier:
   backend: promptguard        # Llama Prompt Guard 2, local: pip install transformers torch
   model: meta-llama/Llama-Prompt-Guard-2-86M
   threshold: 0.5
+# or: backend: ollama         # a task-aware judge on a free local model (default qwen2.5:7b); no API key
 # or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY
 ```
 
-If the classifier fails, Agent Guard logs the error and carries on with the rules. This stage is not yet evaluated (see EVALUATION.md).
+If the classifier fails, Agent Guard logs the error and carries on with the rules. With the local `ollama` judge on a held-out plain-language template, recall on malicious calls went from 28.5% to 48.0%. Benign calls flagged went from 1.0% to 7.5%, and it adds seconds per scored output on a laptop GPU. The other backends are not yet measured (see EVALUATION.md).
 
 ### Payments the user asked for
 
@@ -239,7 +240,7 @@ agentguard report --format md       # findings by OWASP category and rule
 ## Limits
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Agent Guard is one layer, alongside least-privilege credentials and sandboxing.
-* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–60% depending on the wording (see EVALUATION.md). The optional classifier stage is built for this gap but not yet measured.
+* By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–60% depending on the wording (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0%, at the cost of more false positives and seconds of latency.
 * Hook mode fails open: if Agent Guard itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`agentguard api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
@@ -247,7 +248,7 @@ agentguard report --format md       # findings by OWASP category and rule
 
 ## Roadmap
 
-1. Measure the classifier stage and a live-agent run with a real model
+1. Measure the classifier on the remaining held-out templates, and run the live-agent eval with a local model
 2. Short-lived, task-scoped credential broker
 3. Web dashboard, plus OpenTelemetry and SIEM export
 4. Pre-install scanner for skills, MCP servers and model files

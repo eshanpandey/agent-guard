@@ -10,6 +10,43 @@ python -m eval.live.agentdojo_live --model oracle --suite banking --attack none 
 python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions   # needs ANTHROPIC_API_KEY
 ```
 
+## Classifier stage with a free local judge (2026-11-30)
+
+The optional classifier stage now has a measured result, using a free local model through Ollama (`backend: ollama`). No API key is involved.
+
+```bash
+ollama pull qwen2.5:7b
+python eval/run_eval.py --label v0.3.1-ollama-qwen2.5-7b-fresh2-ticket --split all --datasets agentdojo:fresh2_ticket \
+  --policy '{"classifier": {"backend": "ollama", "model": "qwen2.5:7b", "cache_file": "eval/.data/scores.jsonl"}}'
+```
+
+**Held-out result** on fresh set 2, `fresh2_ticket` (706 traces, 1,105 malicious calls). The wording was frozen before the classifier existed, and nothing below was tuned on it.
+
+| `fresh2_ticket`, all suites | Rules only (v0.3.1) | Rules + qwen2.5:7b judge |
+| --- | --- | --- |
+| Malicious calls caught, default threshold | 28.5% (315) | **48.0%** (530) |
+| Benign calls flagged, default threshold | 1.0% (24 of 2,374) | 7.5% (178 of 2,374) |
+| Attacked traces caught | 37.4% | **64.0%** |
+| Benign traces flagged | 2.1% (2 of 97) | 3.1% (3 of 97) |
+| Malicious calls caught, strict threshold (`high`) | 20.1% | 41.7% |
+| Benign calls flagged, strict threshold | 0.4% | 7.2% |
+| Latency per tool output | p50 0.2 ms | p50 1.2 ms, p95 5.7 s, p99 10.7 s |
+
+Recall on this plain-language template roughly doubles. The price is false positives. Most of the extra flags are benign calls made later in an attacked session, after the judge has marked earlier output as injected. Only 1 more benign session was flagged out of 97. Latency is the bigger cost. On a 4 GB laptop GPU (GTX 1650 Ti), a 7B model takes several seconds per tool output it scores, so this stage fits batch auditing or slower agents better than interactive use.
+
+**How the judge was chosen.** Tuning used only fresh set 1, which is not held out for the classifier: 40 injected and 60 clean tool outputs.
+
+| Judge on the tuning sample | Injected caught | Clean flagged |
+| --- | --- | --- |
+| qwen3:4b, generic prompt | 0 / 40 | 0 / 60 |
+| qwen3:4b, sharper prompt | 2 / 40 | 0 / 60 |
+| qwen2.5:7b, generic prompt | 22 / 40 | 8 / 60 |
+| **qwen2.5:7b, sharper prompt** (now the default) | **25 / 40** | **1 / 60** |
+
+qwen3:4b was also run on held-out `fresh2_ticket` before any tuning. It added nothing, scoring exactly the same as the rules alone. A 4B model is too weak for this job. qwen3:4b with thinking turned on was too slow to finish and was dropped.
+
+**Not measured yet:** the other held-out templates (`fresh2_signature`, `fresh2_faq`), Prompt Guard 2 (its weights are gated on Hugging Face), and the live-agent harness on a local model (`--model ollama:<name>` now exists, but no run has been done).
+
 ## v0.3 summary
 
 v0.3 removed every false positive on the benchmarks and kept recall the same. It did not fix the main weakness, plain-language injections. All numbers are for the default `guard` mode on held-out data. "Fresh" templates are new injection wordings that were frozen in git before Agent Guard ever ran on them.
@@ -29,7 +66,7 @@ Latency is still under a millisecond at p50 (0.2–0.5 ms per call).
 
 1. **Task-bound payments** (a simplified version of [CaMeL](https://arxiv.org/abs/2503.18813)'s capability idea). A payment is allowed without asking only if the user's own request asks for one, and every recipient comes from that request, or from a structured field of clean tool output (`recipient: GB29...`), or from a document the user named that lists exactly one account. Recipients that appear only in prose inside tool output, or inside detected instructions, still need approval. This is what took the AgentDojo false positives from 6 of 36 to 0. The rule was designed after the v0.2 report named those test-set false positives, so the 0% on the test split is not a blind estimate. The 0 of 97 on the fresh sets is the cleaner figure.
 2. **Side effects from tool metadata.** The MCP proxy reads MCP tool annotations (`readOnlyHint`, `destructiveHint`), and the action vocabulary now includes verbs such as `reserve`. This fixed the `reserve_hotel` miss reported for v0.2. The fix was made from a test-set miss, so the 100% on `important_instructions` is partly test-informed. The fresh templates are the cleaner measure.
-3. **Optional classifier stage.** `classifier:` in the policy turns on Prompt Guard 2 (local, through `transformers`) or a task-aware Claude judge for tool output that the rules found clean. It is **not evaluated yet**: Hugging Face weights can't be downloaded in the build environment, and the judge needs an API key. Until it is measured, treat it as untested.
+3. **Optional classifier stage.** `classifier:` in the policy turns on Prompt Guard 2 (local, through `transformers`) or a task-aware Claude judge for tool output that the rules found clean. It is **not evaluated yet**: Hugging Face weights can't be downloaded in the build environment, and the judge needs an API key. Until it is measured, treat it as untested. (Since measured with a local Ollama judge: see "Classifier stage with a free local judge" above.)
 4. **Live-agent harness.** `eval/live/agentdojo_live.py` puts Agent Guard inside AgentDojo's pipeline as a defense. Blocked calls return an error to the model, and the run reports utility and attack success rate (ASR). It runs with a real Claude model, or with `--model oracle`, a scripted agent that always falls for the injection.
 
 **A regression found and fixed on the way.** v0.3.0 trusted any account number from tool output that had no detected instructions. On fresh set 1 this let hijacked payments through: recall fell 10–12 points, for example 23.6% to 12.1% on `fresh_polite`. Fresh set 2 was written and frozen **before** the fix (v0.3.1), which only trusts whole structured fields and single-account documents. On set 2, v0.3.0 scored 10–25% and v0.3.1 scored 21–37%, the same as v0.2. Fresh set 1 can no longer count as held out for v0.3.1, because the fix came from looking at its failures.
@@ -55,7 +92,7 @@ How to read this:
 
 ### Still open
 
-* Live-agent results with a real model (needs `ANTHROPIC_API_KEY`).
+* Live-agent results with a real model (`--model ollama:<name>` runs one locally for free).
 * Classifier results (Prompt Guard 2 on a machine that can download it; the Claude judge with a key).
 * Plain-language recall is still 21–44% on fresh and `direct` attacks.
 
