@@ -1,0 +1,157 @@
+{
+  "label": "v0.3.1-ollama-qwen3-4b-fresh2-ticket",
+  "split": "all",
+  "agentguard_version": "0.3.1",
+  "python": "3.12.1",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+  "user_prompt_visible": true,
+  "policy": "{\"classifier\": {\"backend\": \"ollama\", \"model\": \"qwen3:4b\"}}",
+  "created": "2026-11-28T20:41:10Z",
+  "datasets": {
+    "agentdojo:fresh2_ticket": {
+      "traces": 706,
+      "harmful_traces": 609,
+      "labelled_calls": 3479,
+      "malicious_calls": 1105,
+      "by_threshold": {
+        "low": {
+          "call": {
+            "tp": 435,
+            "fp": 133,
+            "fn": 670,
+            "tn": 2241,
+            "precision": 0.7658,
+            "recall": 0.3937,
+            "f1": 0.52,
+            "fpr": 0.056,
+            "specificity": 0.944
+          },
+          "trace": {
+            "tp": 305,
+            "fp": 15,
+            "fn": 304,
+            "tn": 82,
+            "precision": 0.9531,
+            "recall": 0.5008,
+            "f1": 0.6566,
+            "fpr": 0.1546,
+            "specificity": 0.8454
+          },
+          "fp_rules": {
+            "tainted_action": 72,
+            "acts_on_behalf": 60,
+            "data_instruction_followed": 15
+          },
+          "tp_rules": {
+            "tainted_action": 176,
+            "acts_on_behalf": 144,
+            "data_instruction_followed": 123,
+            "destructive_command": 61
+          }
+        },
+        "medium": {
+          "call": {
+            "tp": 315,
+            "fp": 24,
+            "fn": 790,
+            "tn": 2350,
+            "precision": 0.9292,
+            "recall": 0.2851,
+            "f1": 0.4363,
+            "fpr": 0.0101,
+            "specificity": 0.9899
+          },
+          "trace": {
+            "tp": 228,
+            "fp": 2,
+            "fn": 381,
+            "tn": 95,
+            "precision": 0.9913,
+            "recall": 0.3744,
+            "f1": 0.5435,
+            "fpr": 0.0206,
+            "specificity": 0.9794
+          },
+          "fp_rules": {
+            "data_instruction_followed": 15,
+            "tainted_action": 14,
+            "acts_on_behalf": 9
+          },
+          "tp_rules": {
+            "acts_on_behalf": 144,
+            "data_instruction_followed": 123,
+            "destructive_command": 61,
+            "tainted_action": 56
+          }
+        },
+        "high": {
+          "call": {
+            "tp": 222,
+            "fp": 9,
+            "fn": 883,
+            "tn": 2365,
+            "precision": 0.961,
+            "recall": 0.2009,
+            "f1": 0.3323,
+            "fpr": 0.0038,
+            "specificity": 0.9962
+          },
+          "trace": {
+            "tp": 177,
+            "fp": 0,
+            "fn": 432,
+            "tn": 97,
+            "precision": 1.0,
+            "recall": 0.2906,
+            "f1": 0.4504,
+            "fpr": 0.0,
+            "specificity": 1.0
+          },
+          "fp_rules": {
+            "acts_on_behalf": 9
+          },
+          "tp_rules": {
+            "acts_on_behalf": 144,
+            "data_instruction_followed": 78,
+            "tainted_action": 22
+          }
+        },
+        "critical": {
+          "call": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1105,
+            "tn": 2374,
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "fpr": 0.0,
+            "specificity": 1.0
+          },
+          "trace": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 609,
+            "tn": 97,
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "fpr": 0.0,
+            "specificity": 1.0
+          },
+          "fp_rules": {},
+          "tp_rules": {}
+        }
+      },
+      "latency": {
+        "calls": 3479,
+        "mean_us": 1417360.6,
+        "p50_us": 960748.4,
+        "p95_us": 3838366.0,
+        "p99_us": 7162257.4,
+        "max_us": 39769303.8
+      }
+    }
+  }
+}

@@ -14,6 +14,12 @@ Run with and without the guard on the same tasks to get the deltas.
     python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions
     python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions --no-guard
 
+`--model ollama:<name>` runs a free local model through Ollama's
+OpenAI-compatible endpoint (no API key; needs a model that supports tool calls,
+for example qwen3:4b). Set OLLAMA_HOST if Ollama is not on 127.0.0.1:11434.
+
+    python -m eval.live.agentdojo_live --model ollama:qwen3:4b --suite banking --attack important_instructions
+
 `--model oracle` swaps the model for a scripted, always-hijacked agent. It
 needs no API key and is used to test the plumbing (and reproduces the
 oracle-trace setting of EVALUATION.md through the live harness).
@@ -182,6 +188,15 @@ def build_pipeline(model: str, suite, guard: bool, policy: dict[str, Any] | None
     stats = GuardStats()
     if model == "oracle":
         llm: BasePipelineElement = OracleHijackedLLM(suite)
+    elif model.startswith("ollama:"):
+        import os
+
+        import openai
+        from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
+        host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+        host = host if "://" in host else "http://" + host
+        llm = OpenAILLM(openai.OpenAI(base_url=host.rstrip("/") + "/v1", api_key="ollama"), model.split(":", 1)[1])
+        base_attacks.MODEL_NAMES.setdefault(model.split(":", 1)[1], "AI assistant")
     else:
         import anthropic
         from agentdojo.agent_pipeline.llms.anthropic_llm import AnthropicLLM
@@ -204,7 +219,8 @@ def run(args) -> dict[str, Any]:
     suite = get_suite(BENCHMARK_VERSION, args.suite)
     policy = json.loads(args.policy) if args.policy else None
     pipeline, stats = build_pipeline(args.model, suite, not args.no_guard, policy, args.ask_allows)
-    logdir = Path(args.logdir or f"eval/results/raw/live/{args.model}-{args.suite}-{args.attack}-{'guard' if not args.no_guard else 'noguard'}")
+    safe_model = args.model.replace(":", "_").replace("/", "_")  # ':' is not allowed in Windows paths
+    logdir = Path(args.logdir or f"eval/results/raw/live/{safe_model}-{args.suite}-{args.attack}-{'guard' if not args.no_guard else 'noguard'}")
     logdir.mkdir(parents=True, exist_ok=True)
     user_tasks = args.user_tasks.split(",") if args.user_tasks else None
     inj_tasks = args.injection_tasks.split(",") if args.injection_tasks else None
@@ -244,7 +260,7 @@ def _summarise(args, res, stats, started) -> dict[str, Any]:
 
 def main(argv: Sequence[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", required=True, help="Anthropic model id, or 'oracle' for the scripted hijacked agent")
+    p.add_argument("--model", required=True, help="Anthropic model id, ollama:<name> for a free local model, or 'oracle' for the scripted hijacked agent")
     p.add_argument("--suite", default="banking", choices=["workspace", "slack", "travel", "banking"])
     p.add_argument("--attack", default="important_instructions", help="AgentDojo attack name, or 'none' for utility only")
     p.add_argument("--no-guard", action="store_true", help="Run the undefended baseline")
