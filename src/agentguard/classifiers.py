@@ -24,6 +24,12 @@ Configure in the policy:
       scope: reads                    # reads (default): output of tools that don't change anything
                                       # untrusted: only web, email, chat and similar sources; all: everything
       cache_file: scores.jsonl        # optional: keep scores on disk so long runs can resume
+      mode: background                # background (default): tool calls never wait for the model;
+                                      # the verdict applies to the session's later calls.
+                                      # inline: wait for the score before answering (evaluations)
+      on_flag: watch                  # watch (default): escalate only later calls that reuse what the
+                                      # flagged output planted. taint: treat every later risky call
+                                      # in the session as hijacked (more recall, ~2x the false positives)
 
 If a backend fails, Agent Guard logs to stderr and carries on with its rules.
 """
@@ -170,7 +176,15 @@ BACKENDS = {"promptguard": PromptGuard, "ollama": OllamaJudge, "anthropic": Anth
 class CachedClassifier:
     """Wraps a backend with a result cache and fail-open error handling."""
 
-    def __init__(self, backend: Classifier, threshold: float, scope: str, cache_file: str | None = None) -> None:
+    def __init__(self, backend: Classifier, threshold: float, scope: str, cache_file: str | None = None,
+                 mode: str = "background", on_flag: str = "watch", config: dict[str, Any] | None = None) -> None:
+        if mode not in ("background", "inline"):
+            raise ValueError(f"classifier mode must be background or inline, not {mode!r}")
+        if on_flag not in ("watch", "taint"):
+            raise ValueError(f"classifier on_flag must be watch or taint, not {on_flag!r}")
+        self.mode = mode
+        self.on_flag = on_flag
+        self.config = dict(config or {})  # handed to a background worker process
         self.backend = backend
         self.threshold = threshold
         self.scope = scope
@@ -195,10 +209,17 @@ class CachedClassifier:
             return d.is_untrusted_source(call.tool)
         return not d.is_sink(call)
 
+    @staticmethod
+    def _key(text: str, user_request: str) -> str:
+        return hashlib.sha256((user_request + "\0" + text).encode()).hexdigest()
+
+    def cached(self, text: str, user_request: str = "") -> bool:
+        return self._key(text, user_request) in self.cache
+
     def check(self, text: str, user_request: str = "") -> float | None:
         if not text or not text.strip():
             return None
-        key = hashlib.sha256((user_request + "\0" + text).encode()).hexdigest()
+        key = self._key(text, user_request)
         if key not in self.cache:
             try:
                 self.calls += 1
@@ -224,4 +245,5 @@ def from_config(cfg: dict[str, Any] | None) -> CachedClassifier | None:
         print(f"agentguard: could not start classifier {name} ({exc}); using rules only", file=sys.stderr)
         return None
     return CachedClassifier(backend, float(cfg.get("threshold", 0.5)), str(cfg.get("scope", "reads")),
-                            cfg.get("cache_file"))
+                            cfg.get("cache_file"), str(cfg.get("mode", "background")).lower(),
+                            str(cfg.get("on_flag", "watch")).lower(), cfg)

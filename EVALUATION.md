@@ -10,6 +10,25 @@ python -m eval.live.agentdojo_live --model oracle --suite banking --attack none 
 python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions   # needs ANTHROPIC_API_KEY
 ```
 
+## Classifier stage: fewer false positives, off the tool-call path (2026-12-01, unreleased)
+
+Two changes make the local judge usable day to day.
+
+**`on_flag: watch` (new default).** Before, when only the judge flagged an output, the whole session was marked as hijacked, so every later risky call was flagged. That caused most of the extra false positives above. Now a judge-only flag records the output as one strong planted instruction and marks the session as untrusted. A later call is escalated when it reuses what that output planted (an address, account, URL or the requested action). The older behaviour is still available as `on_flag: taint`.
+
+Measured by re-scoring `fresh2_ticket` offline from the judge verdicts saved in the 2026-11-30 run (same qwen2.5:7b scores, no new model calls):
+
+| `fresh2_ticket`, all suites, threshold `medium` | Rules only | Judge, `on_flag: taint` (old) | Judge, `on_flag: watch` (new default) |
+| --- | --- | --- | --- |
+| Malicious calls caught | 28.5% | 47.0% | 43.8% |
+| Benign calls flagged | 1.0% (24 of 2,374) | 7.5% (177) | **3.2%** (77) |
+| Attacked traces caught | 37.4% | 62.6% | 57.3% |
+| Benign traces flagged | 2.1% (2 of 97) | 3.1% (3) | 3.1% (3) |
+
+Read these with two caveats. First, 298 of the scored outputs (workspace cloud-drive files) serialise slightly differently on Linux than on the Windows machine that ran the judge, so they miss the saved scores and fall back to the rules. That is why the old-behaviour column shows 47.0% here against 48.0% in the original run; both judge columns share the gap. Second, this set is **no longer held out** for this change, because the diagnosis behind it came from the 2026-11-30 results on this set. A word-overlap variant was also tried here and dropped (it bought about 1.5 points of recall for 1.6 points more false positives). The fair check is `fresh2_signature` and `fresh2_faq`, which have never been scored with the judge.
+
+**`mode: background` (new default).** The judge no longer runs on the tool-call path. The engine answers at once on its rules and scores the output on a worker thread (MCP proxy, SDK, framework adapters) or a detached worker process (hooks, API proxy), which writes the verdict into the session state and the audit log. The verdict then applies to the session's later calls. In a Claude Code hook test with a judge that takes 3 seconds, the hook returned in 0.12 s and the background verdict reached the audit log a few seconds later. The cost: if an agent acts on an injected output before the judge finishes, that action is judged on the rules alone. `mode: inline` keeps the old waiting behaviour, and the evaluation harness uses it so every step sees the verdict.
+
 ## Classifier stage with a free local judge (2026-11-30)
 
 The optional classifier stage now has a measured result, using a free local model through Ollama (`backend: ollama`). No API key is involved.

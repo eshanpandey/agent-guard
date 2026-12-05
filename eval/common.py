@@ -65,7 +65,11 @@ USE_USER_PROMPT = True
 
 
 def run_trace(trace: Trace, policy: dict[str, Any] | None = None) -> TraceOutcome:
-    engine = Engine(from_dict({"workspace": "/workspace/project", **(policy or {})}), MemoryStateStore())
+    policy = dict(policy or {})
+    if policy.get("classifier"):
+        # Score inline so every step sees the verdict deterministically (production defaults to background).
+        policy["classifier"] = {"mode": "inline", **policy["classifier"]}
+    engine = Engine(from_dict({"workspace": "/workspace/project", **policy}), MemoryStateStore())
     if USE_USER_PROMPT and trace.meta.get("user_prompt") and hasattr(engine, "observe_user"):
         engine.observe_user(trace.id, trace.meta["user_prompt"])
     outcomes = []

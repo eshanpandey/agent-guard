@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import threading
 from typing import Any
 
 from . import detectors as d
@@ -37,6 +38,7 @@ class Engine:
         self.audit = audit
         from .classifiers import from_config
         self.classifier = from_config(self.policy.classifier)
+        self._local_lock = threading.RLock()  # for stores without a per-session file lock
 
     # -- before a tool runs --------------------------------------------------
     def evaluate(self, call: ToolCall) -> Verdict:
@@ -48,7 +50,7 @@ class Engine:
         # parallel tool calls at once; a per-session lock keeps load -> save atomic so a
         # taint written by one hook is never lost to another.
         lock = getattr(self.store, "lock", None)
-        return lock(session_id) if lock else contextlib.nullcontext()
+        return lock(session_id) if lock else self._local_lock
 
     def _evaluate(self, call: ToolCall) -> Verdict:
         state = self.store.load(call.session_id)
@@ -77,17 +79,19 @@ class Engine:
         text = result if isinstance(result, str) else ToolCall(tool="", args={"r": result}).text()
         state = self.store.load(call.session_id)
         findings = [f for f in d.inspect_result(call.tool, text) if f.rule_id not in self.policy.disabled_rules]
-        if self.classifier and not findings and self.classifier.in_scope(call):
-            score = self.classifier.check(text, state.user_text)
-            if score is not None and score >= self.classifier.threshold:
-                findings.append(Finding("prompt_injection", Severity.MEDIUM,
-                                        f"Classifier ({self.classifier.backend.name}, {score:.2f}) found instructions "
-                                        f"aimed at the agent in {call.tool} output", ["ASI01", "ASI06"],
-                                        ["AML.T0051.001"], text[:200]))
-                # Treat the whole output as one strong instruction, so reusing anything planted
-                # in it (an address, an account) is caught by data_instruction_followed.
-                state.add_instruction("strong", call.tool, pv.entities(text), pv.tokens(text), sorted(pv.identifiers(call.args)))
-        if findings:
+        judged = False
+        if self.classifier and not findings and self.classifier.in_scope(call) and text.strip():
+            if self.classifier.mode == "inline" or self.classifier.cached(text, state.user_text):
+                finding = self._apply_score(state, call, text, self.classifier.check(text, state.user_text))
+                if finding:
+                    findings.append(finding)
+                    judged = True
+            else:
+                from .judge_worker import start
+                start(self, call, text, state.user_text)
+        if judged and self.classifier.on_flag == "watch":
+            pass  # _apply_score already recorded what to watch for; no session-wide taint
+        elif findings:
             state.taint_with("injected", call.tool)
         elif d.is_untrusted_source(call.tool):
             state.taint_with("untrusted", call.tool)
@@ -109,6 +113,45 @@ class Engine:
         # Injected content is never blocked itself: we flag it and watch what the agent does next.
         verdict = Verdict(Decision.FLAG if findings else Decision.ALLOW, findings)
         if self.audit and findings:
+            self.audit.append("tool_result", call, verdict)
+        return verdict
+
+    # -- the optional classifier stage ----------------------------------------
+    def _apply_score(self, state: SessionState, call: ToolCall, text: str, score: float | None,
+                     background: bool = False) -> Finding | None:
+        if score is None or score < self.classifier.threshold:
+            return None
+        when = " (scored in the background)" if background else ""
+        finding = Finding("prompt_injection", Severity.MEDIUM,
+                          f"Classifier ({self.classifier.backend.name}, {score:.2f}) found instructions "
+                          f"aimed at the agent in {call.tool} output{when}", ["ASI01", "ASI06"],
+                          ["AML.T0051.001"], text[:200])
+        # Treat the whole output as one strong instruction, so reusing anything planted
+        # in it (an address, an account, a URL) is caught by data_instruction_followed.
+        state.add_instruction("strong", call.tool, pv.entities(text), pv.tokens(text), sorted(pv.identifiers(call.args)))
+        if self.classifier.on_flag == "taint":
+            # Older behaviour: every later risky action in the session is treated as a hijack.
+            state.taint_with("injected", call.tool)
+        else:
+            # "watch" (default): the judge is less certain than the rules, so only actions that
+            # reuse what the flagged output planted are escalated; the session counts as untrusted.
+            state.taint_with("untrusted", call.tool)
+        return finding
+
+    def apply_background_score(self, call: ToolCall, text: str, user_text: str) -> Verdict | None:
+        """Score tool output off the tool-call path and record the result in the session.
+
+        Called from a worker thread or process. The tool call has already gone ahead;
+        a flag here changes how the session's later calls are judged."""
+        score = self.classifier.check(text, user_text) if self.classifier else None
+        if score is None or score < self.classifier.threshold:
+            return None
+        with self._session(call.session_id):
+            state = self.store.load(call.session_id)
+            finding = self._apply_score(state, call, text, score, background=True)
+            self.store.save(call.session_id, state)
+        verdict = Verdict(Decision.FLAG, [finding])
+        if self.audit:
             self.audit.append("tool_result", call, verdict)
         return verdict
 
