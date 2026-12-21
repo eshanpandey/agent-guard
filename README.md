@@ -1,5 +1,7 @@
 # RogueStop
 
+**YOLO mode, but safe.** Stop clicking "approve" on every command: RogueStop lets the boring 95% through and only stops the dangerous 5%, and `roguestop report` shows how many prompts it saved you.
+
 **Catches rogue AI agent behaviour before it does damage.** RogueStop checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
 
 The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
