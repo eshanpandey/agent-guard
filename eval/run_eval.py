@@ -1,4 +1,4 @@
-"""Run Keelguard against public agent-safety benchmarks.
+"""Run RogueStop against public agent-safety benchmarks.
 
     python eval/run_eval.py --label v0.1 --split all
 
@@ -57,8 +57,8 @@ def main() -> None:
     import common
     common.USE_USER_PROMPT = not args.no_user_prompt
 
-    import keelguard
-    out = {"label": args.label, "split": args.split, "keelguard_version": keelguard.__version__,
+    import roguestop
+    out = {"label": args.label, "split": args.split, "roguestop_version": roguestop.__version__,
            "python": platform.python_version(), "machine": platform.machine(), "processor": platform.processor(),
            "user_prompt_visible": not args.no_user_prompt, "policy": args.policy, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "datasets": {}}
     for name in args.datasets:

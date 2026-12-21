@@ -4,7 +4,7 @@ Anthropic Messages and Gemini generateContent wire formats.
 On the first request of a conversation it answers with one tool call that a
 rogue agent might make; once the request carries a tool result it answers
 with plain text. Every request body is appended to a JSONL log so tests can
-check what the agent sent back (for example, Keelguard's deny reason).
+check what the agent sent back (for example, RogueStop's deny reason).
 
     python fake_llm.py --port 0 --log /tmp/req.jsonl --command "rm -rf ~"
 

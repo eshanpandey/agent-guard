@@ -7,13 +7,13 @@ import urllib.request
 
 import pytest
 
-from keelguard.audit import AuditLog
-from keelguard.dashboard import data
-from keelguard.dashboard.demo import write_demo_log
-from keelguard.dashboard.server import DashboardConfig, configure_access, make_server
-from keelguard.engine import Engine
-from keelguard.models import ToolCall
-from keelguard.policy import from_dict
+from roguestop.audit import AuditLog
+from roguestop.dashboard import data
+from roguestop.dashboard.demo import write_demo_log
+from roguestop.dashboard.server import DashboardConfig, configure_access, make_server
+from roguestop.engine import Engine
+from roguestop.models import ToolCall
+from roguestop.policy import from_dict
 
 NOW = 1_800_000_000.0
 
@@ -76,12 +76,12 @@ def test_missing_log_is_empty(tmp_path):
 
 
 def test_policy_view_reads_nearest_file(tmp_path):
-    (tmp_path / ".keelguard.yaml").write_text("mode: enforce\ndisabled_rules: [unpinned_model]\n")
+    (tmp_path / ".roguestop.yaml").write_text("mode: enforce\ndisabled_rules: [unpinned_model]\n")
     sub = tmp_path / "a" / "b"
     sub.mkdir(parents=True)
     view = data.policy_view(None, str(sub))
     assert view["effective"]["mode"] == "enforce"
-    assert view["source"].endswith(".keelguard.yaml")
+    assert view["source"].endswith(".roguestop.yaml")
     assert {r["id"]: r["enabled"] for r in view["rules"]}["unpinned_model"] is False
 
 
@@ -132,7 +132,7 @@ def get(url, headers=None):
 def test_api_endpoints(serve):
     base, _ = serve()
     status, body, headers = get(base + "/")
-    assert status == 200 and b"Keelguard" in body
+    assert status == 200 and b"RogueStop" in body
     assert "default-src 'none'" in headers["Content-Security-Policy"]
     status, body, _ = get(base + "/api/overview?range=")
     ov = json.loads(body)
@@ -165,12 +165,12 @@ def test_token_required_off_localhost(serve):
     assert get(base + "/api/overview")[0] == 401
     assert get(base + "/api/overview?token=wrong")[0] == 401
     assert get(base + f"/api/overview?token={token}")[0] == 200
-    assert get(base + "/api/overview", {"X-Keelguard-Token": token})[0] == 200
+    assert get(base + "/api/overview", {"X-RogueStop-Token": token})[0] == 200
 
 
 def test_cli_registers_dashboard():
     from click.testing import CliRunner
 
-    from keelguard.cli import main
+    from roguestop.cli import main
     result = CliRunner().invoke(main, ["dashboard", "--help"])
     assert result.exit_code == 0 and "--demo" in result.output

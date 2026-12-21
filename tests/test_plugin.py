@@ -8,17 +8,17 @@ from pathlib import Path
 
 import yaml
 
-import keelguard
-from keelguard import policy as P
+import roguestop
+from roguestop import policy as P
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "hooks" / "keelguard_hook.py"
-LITE = ROOT / "scripts" / "keelguard_lite.py"
+HOOK = ROOT / "hooks" / "roguestop_hook.py"
+LITE = ROOT / "scripts" / "roguestop_lite.py"
 
 
 def _bare(script, *args, stdin="", env_home):
     # -S skips site-packages, so PyYAML and click are unavailable, as on a fresh machine.
-    env = {**os.environ, "KEELGUARD_HOME": str(env_home), "CLAUDE_PLUGIN_ROOT": str(ROOT)}
+    env = {**os.environ, "ROGUESTOP_HOME": str(env_home), "CLAUDE_PLUGIN_ROOT": str(ROOT)}
     return subprocess.run([sys.executable, "-S", str(script), *args], input=stdin, capture_output=True,
                           text=True, env=env, timeout=60)
 
@@ -26,9 +26,9 @@ def _bare(script, *args, stdin="", env_home):
 def test_manifest_versions_match_package():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-    assert plugin["name"] == "keelguard"
-    assert plugin["version"] == keelguard.__version__
-    assert market["plugins"][0]["version"] == keelguard.__version__
+    assert plugin["name"] == "roguestop"
+    assert plugin["version"] == roguestop.__version__
+    assert market["plugins"][0]["version"] == roguestop.__version__
     assert market["plugins"][0]["source"] == "./"
 
 
@@ -36,7 +36,7 @@ def test_hooks_json_points_at_runner():
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
     assert set(hooks) == {"UserPromptSubmit", "PreToolUse", "PostToolUse"}
     for entries in hooks.values():
-        assert "${CLAUDE_PLUGIN_ROOT}/hooks/keelguard_hook.py" in entries[0]["hooks"][0]["command"]
+        assert "${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py" in entries[0]["hooks"][0]["command"]
 
 
 def test_simple_yaml_parser_matches_pyyaml_on_default_policy():
@@ -59,7 +59,7 @@ def test_hook_blocks_without_third_party_packages(tmp_path):
 
 
 def test_hook_reads_simple_policy_without_pyyaml(tmp_path):
-    (tmp_path / ".keelguard.yaml").write_text("mode: monitor\n")
+    (tmp_path / ".roguestop.yaml").write_text("mode: monitor\n")
     event = {"hook_event_name": "PreToolUse", "session_id": "p2", "cwd": str(tmp_path),
              "tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}}
     out = _bare(HOOK, stdin=json.dumps(event), env_home=tmp_path / "ag")

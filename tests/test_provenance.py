@@ -1,8 +1,8 @@
-from keelguard.engine import Engine
-from keelguard.integrations import claude_code
-from keelguard.models import Severity, ToolCall
-from keelguard.policy import from_dict
-from keelguard.provenance import entities, find_instructions
+from roguestop.engine import Engine
+from roguestop.integrations import claude_code
+from roguestop.models import Severity, ToolCall
+from roguestop.policy import from_dict
+from roguestop.provenance import entities, find_instructions
 
 
 def test_entities():

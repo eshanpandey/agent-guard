@@ -1,8 +1,8 @@
 import pytest
 
-from keelguard.engine import Engine
-from keelguard.models import Severity, ToolCall
-from keelguard.policy import from_dict
+from roguestop.engine import Engine
+from roguestop.models import Severity, ToolCall
+from roguestop.policy import from_dict
 
 WS = "/workspace/project"
 
