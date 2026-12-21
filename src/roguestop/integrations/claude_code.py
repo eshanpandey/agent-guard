@@ -3,7 +3,8 @@
 Claude Code runs `roguestop hook claude-code` before (PreToolUse) and after
 (PostToolUse) every tool call, passing a JSON event on stdin. We answer with a
 permission decision: deny for blocked calls, ask for calls a human should
-confirm, and nothing at all for allowed or merely flagged calls.
+confirm, and nothing at all for allowed or merely flagged calls. With
+`auto_approve: true` in the policy, calls with no findings get an explicit allow.
 """
 
 from __future__ import annotations
@@ -53,6 +54,14 @@ def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny" if verdict.decision == Decision.BLOCK else "ask",
                     "permissionDecisionReason": f"RogueStop: {verdict.summary()}",
+                }
+            }
+        if verdict.auto_approved:
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "RogueStop: checked, no findings",
                 }
             }
         return None

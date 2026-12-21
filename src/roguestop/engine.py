@@ -64,6 +64,7 @@ class Engine:
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings)
+        verdict.auto_approved = bool(self.policy.auto_approve and verdict.decision == Decision.ALLOW and not findings)
         self._update_state(state, call, findings)
         self.store.save(call.session_id, state)
         if self.audit:

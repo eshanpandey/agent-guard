@@ -1,10 +1,10 @@
 # RogueStop
 
-**YOLO mode, but safe.** Stop clicking "approve" on every command: RogueStop lets the boring 95% through and only stops the dangerous 5%, and `roguestop report` shows how many prompts it saved you.
+**Fewer prompts, safer agents.** RogueStop checks every tool call and stops or asks about the dangerous ones. With `auto_approve: true` (opt-in, Claude Code) it also approves the calls with no findings itself, so your agent stops asking you about routine work, and `roguestop report` shows how many prompts that saved.
 
 **Catches rogue AI agent behaviour before it does damage.** RogueStop checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
 
-The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
+The detection rules are built from real incidents. Out of the box it flags or stops **all 16 replayed real-world incidents** (6 blocked, 6 sent to you for approval, 4 flagged in the log only), from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
 ```
 $ roguestop check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
@@ -210,6 +210,7 @@ install()
 
 ```yaml
 mode: guard
+auto_approve: true                  # Claude Code only: approve calls with no findings, so you get no prompt for them
 change_freeze: true                 # every production write becomes critical
 allowed_domains: [github.com, pypi.org]
 allowed_email_domains: [acme.example]
@@ -281,6 +282,8 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 `src/roguestop/scenarios/` holds real incidents rebuilt as safe tool-call traces (defanged hosts, no payloads) plus normal sessions that must stay quiet. `roguestop replay` scores both. CI runs it on every push, so a rule change that misses an incident, or starts flagging normal work, fails the build. To add an incident, add a YAML scenario with its source link.
 
 ## Limits
+
+- `auto_approve` is off by default and works with Claude Code only. In Claude Code it makes RogueStop answer "allow" for calls with no findings, which skips Claude Code's own permission prompt for them; blocked and asked calls are unchanged. Other agents keep their own prompts.
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.

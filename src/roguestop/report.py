@@ -36,10 +36,6 @@ RULES = {
 }
 
 
-# Tools that only look at things. Agents rarely stop to ask before these, so they do not count as saved clicks.
-READ_ONLY_TOOLS = {"read", "glob", "grep", "ls", "notebookread", "webfetch", "websearch", "todowrite", "task"}
-
-
 def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     decisions: Counter[str] = Counter()
     severities: Counter[str] = Counter()
@@ -51,7 +47,7 @@ def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     auto_approved = 0
     for rec in records:
         total += 1
-        if rec.get("decision") == "allow" and str(rec.get("tool", "")).lower() not in READ_ONLY_TOOLS:
+        if rec.get("auto_approved"):
             auto_approved += 1
         sessions.add(rec.get("session", "?"))
         decisions[rec.get("decision", "?")] += 1
@@ -83,11 +79,14 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
     d = summary["decisions"]
     lines.append(f"\n{summary['events']} events across {summary['sessions']} sessions: "
                  f"{d.get('block', 0)} blocked, {d.get('ask', 0)} sent to a human, {d.get('flag', 0)} flagged, {d.get('allow', 0)} allowed.")
-    if summary.get("auto_approved") or summary.get("needed_you"):
-        lines.append(f"\n**Prompts you didn't have to click:** about {summary['auto_approved']} actions that would normally need your approval "
-                     f"were checked and let through. Only {summary['needed_you']} needed you (blocked or asked).\n" if md else
-                     f"\nPrompts you didn't have to click: about {summary['auto_approved']} actions that would normally need your approval were "
-                     f"checked and let through. Only {summary['needed_you']} needed you (blocked or asked).")
+    if summary.get("auto_approved"):
+        lines.append(f"\nPrompts you didn't have to click: {summary['auto_approved']} calls were checked and approved by RogueStop. "
+                     f"Only {summary['needed_you']} needed you (blocked or asked).\n" if md else
+                     f"\nPrompts you didn't have to click: {summary['auto_approved']} calls were checked and approved by RogueStop. "
+                     f"Only {summary['needed_you']} needed you (blocked or asked).")
+    elif summary["events"]:
+        lines.append("\nAuto-approve is off, so your agent still prompts you for everything it normally prompts for. "
+                     "Set `auto_approve: true` in .roguestop.yaml (Claude Code) to let RogueStop approve calls with no findings." + ("\n" if md else ""))
     lines.append(h("By OWASP Agentic Top 10"))
     if md:
         lines += ["", "| ID | Risk | Findings |", "| --- | --- | --- |"]

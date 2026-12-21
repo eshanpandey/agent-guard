@@ -36,6 +36,7 @@ class CustomRule:
 @dataclass
 class Policy:
     mode: str = "guard"
+    auto_approve: bool = False
     workspace: str | None = None
     allowed_domains: list[str] = field(default_factory=list)
     allowed_email_domains: list[str] = field(default_factory=list)
@@ -189,6 +190,7 @@ def from_dict(data: dict[str, Any]) -> Policy:
         )
     return Policy(
         mode=mode,
+        auto_approve=bool(merged.get("auto_approve", False)),
         workspace=merged.get("workspace"),
         allowed_domains=list(merged.get("allowed_domains") or []),
         allowed_email_domains=list(merged.get("allowed_email_domains") or []),

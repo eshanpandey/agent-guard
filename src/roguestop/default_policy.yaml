@@ -6,6 +6,11 @@
 # enforce: block high and critical actions, ask about medium ones
 mode: guard
 
+# false (default): RogueStop only blocks or asks, and the agent's own permission prompts stay as they are.
+# true: calls with no findings are approved by RogueStop itself, so the agent does not prompt you for them
+#       (Claude Code only for now). Blocked and asked calls are unchanged. Opt in once you trust the rules.
+auto_approve: false
+
 # Files outside this folder count as "outside the workspace". Defaults to the agent's cwd.
 workspace: null
 
