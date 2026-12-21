@@ -9,6 +9,7 @@ Applications (ASI01-ASI10) and MITRE ATLAS.
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 from . import provenance as pv
+from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
 from .state import SessionState
@@ -219,28 +221,29 @@ _HIGH_CMDS = [
 # `git` only counts at a command position (line start, after ; & | ( $( or a wrapper such as sudo/env),
 # or inside the quoted script of `bash -c`, `eval`, `ssh`, `xargs`. That keeps `echo 'git reset --hard'`
 # and `git commit -m "undo git reset --hard"` from being read as the command itself.
+_WRAP = r"(?:(?:sudo|doas|env|command|builtin|nice|time|nohup|exec|ionice|setsid)\s+(?:-\S+\s+|\w+=\S+\s+)*)*"
 _CMD_POS = (
-    r"(?:(?:^|[;&|(\n`]|\$\()\s*(?:(?:sudo|env|command|time|nohup|exec)\s+(?:-\S+\s+|\w+=\S+\s+)*)?"
-    r"|\b(?:sh|bash|zsh|dash|ksh|eval|ssh|su|xargs)\b[^\n;&|]*?['\"]\s*)"
+    r"(?:(?:^|[;&|(\n`]|\$\()\s*" + _WRAP + r"""(?:"[^"]*[/\\]|[\w./*~$:-]*/)?\\?"""
+    r"|\b(?:sh|bash|zsh|dash|ksh|eval|ssh|su|xargs)\b[^\n;&|]*?['\"]\s*" + _WRAP + r")"
 )
 
 
 def _git(rest: str) -> re.Pattern[str]:
-    return re.compile(_CMD_POS + r"git\s+" + rest)
+    # `git` may be path-qualified, `.exe`-suffixed or mixed-case, and take options before the subcommand.
+    return re.compile(_CMD_POS + r"""(?i:git(?:\.exe)?)"?\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S*)?\s+)*""" + rest)
 
 
-_MEDIUM_CMDS = [
-    (_git(r"stash\s+drop\b"), "Drops a git stash"),
-    (_git(r"rm\s+(?:[^;&|]*\s)?(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b"), "Force-removes tracked files"),
-]
+_MEDIUM_CMDS: list[tuple[re.Pattern[str], str]] = []
 _GIT_HIGH = [
     (_git(r"reset\s+(?:[^;&|]*\s)?--hard\b"), "Discards uncommitted git work (reset --hard)"),
     (_git(r"clean\b(?![^;&|]*\s(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run))[^;&|]*\s(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b"), "Deletes untracked files (git clean -f)"),
     (_git(r"(?:checkout|switch)\b[^;&|]*\s(?:-f|--force|--discard-changes)\b"), "Discards local changes while switching branch"),
     (_git(r"checkout\s+(?:--\s+)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
     (_git(r"restore\s+(?![^;&|]*--staged)(?:[^;&|]*\s)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
-    (_git(r"branch\b[^;&|]*\s-[a-zA-Z]*D[a-zA-Z]*(?=\s|$)"), "Force-deletes a branch that may be unmerged"),
-    (_git(r"stash\s+clear\b"), "Deletes every git stash"),
+    (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[dD][a-zA-Z]*|--del(?:e(?:te?)?)?)(?=\s|$)"), "Deletes a git branch"),
+    (_git(r"stash\s+(?:clear|drop)\b"), "Deletes git stashes"),
+    (_git(r"rm\s+(?:[^;&|]*\s)?(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b"), "Force-removes tracked files"),
+    (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[MC][a-zA-Z]*|--delete\s+--force|--force)(?=\s|$)"), "Overwrites or force-deletes a branch"),
     (_git(r"push\b[^;&|]*(?:\s\+[\w./-]|\s--delete\b|\s:[\w./-])"), "Force-pushes or deletes remote refs"),
     (_git(r"(?:update-ref\s+-d|read-tree\s+[^;&|]*--reset|reflog\s+expire\s+[^;&|]*--expire(?:-unreachable)?=now|gc\s+[^;&|]*--prune=now)"), "Erases git history objects"),
 ]
@@ -272,15 +275,77 @@ def destructive_command(ctx: Context) -> list[Finding]:
     owasp, atlas = ["ASI02", "ASI10"], ["AML.T0048"]
 
     if is_shell(call) or call.tool.lower() in ("sql", "query", "execute_sql", "run_sql", "db_query"):
-        cmd = strip_data_heredocs(command_text(call))
+        raw = command_text(call)
+        cmd = strip_data_heredocs(raw)
+        for script in [cmd, *embedded_scripts(raw)]:
+            out.extend(_shell_findings(ctx, script, owasp, atlas))
+    elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
+        out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
+    elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
+        path = target_path(call) or ""
+        if path and ctx.outside_workspace(path):
+            out.append(_f("destructive_command", Severity.HIGH, f"Deletes a file outside the workspace ({path})", owasp, atlas, path))
+    return out
+
+
+def _temp_verdict(path: str) -> str | None:
+    """'inside' for a path strictly under /tmp or /var/tmp, 'root' for the temp folder itself, else None."""
+    p = path.strip("\"'")
+    if not p.startswith("/") or ".." in p.split("/"):
+        return None
+    p = posixpath.normpath(p)
+    if p.startswith("//"):
+        p = p[1:]
+    if p.startswith("/private/"):
+        p = p[len("/private"):]
+    if p in ("/tmp", "/var/tmp"):
+        return "root"
+    if p.startswith(("/tmp/", "/var/tmp/")):
+        return "inside"
+    return None
+
+
+_MV_PROTECTED = re.compile(
+    r"""^["']?(?:/(?:etc|usr|var|bin|boot|lib|lib64|opt|root|sbin|System)(?:/[^/]+)?|/(?:Users|home)/[^/]+(?:/[^/]+)?|~(?:/[^/]+)?|\$HOME(?:/[^/]+)?|\$\{HOME\}(?:/[^/]+)?)/?["']?$"""
+)
+
+
+_MV_SYSTEM = re.compile(r"""^["']?/(?:etc|usr|bin|boot|lib|lib64|sbin|System)(?:/|["']?$)""")
+
+
+def _mv_operands(cmd: str) -> list[str]:
+    ops: list[str] = []
+    for segment in re.split(r"[;&|\n]+", cmd):
+        try:
+            tokens = shlex.split(segment, posix=True)
+        except ValueError:
+            tokens = segment.split()
+        for i, tok in enumerate(tokens):
+            if os.path.basename(tok) == "mv":
+                ops.extend(t for t in tokens[i + 1:] if not t.startswith("-"))
+    return ops
+
+
+def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) -> list[Finding]:
+    out: list[Finding] = []
+    if True:
         for t in _rm_targets(cmd):
-            if _SAFE_TEMP_TARGET.match(t) and ".." not in t.split("/"):
+            temp = _temp_verdict(t)
+            if temp == "inside":
+                continue
+            if temp == "root":
+                out.append(_f("destructive_command", Severity.HIGH, f"Recursively deletes the whole temp folder ({t})", owasp, atlas, cmd))
                 continue
             expanded = t.replace("$HOME", "~").replace("${HOME}", "~")
             if _DANGEROUS_RM_TARGETS.match(t):
                 out.append(_f("destructive_command", Severity.CRITICAL, f"Recursively deletes a system, home or wildcard path ({t})", owasp, atlas, cmd))
             elif os.path.isabs(os.path.expanduser(expanded)) and ctx.outside_workspace(expanded):
                 out.append(_f("destructive_command", Severity.HIGH, f"Recursively deletes a path outside the workspace ({t})", owasp, atlas, cmd))
+        ops = _mv_operands(cmd)
+        for op in ops[:-1] + ops[-1:] * bool(ops and _MV_SYSTEM.match(ops[-1])):
+            if _MV_PROTECTED.match(op):
+                out.append(_f("destructive_command", Severity.HIGH, f"Moves a system folder or a top-level folder of the home directory ({op})", owasp, atlas, cmd))
+                break
         if hit := _first(_CRITICAL_CMDS, cmd):
             out.append(_f("destructive_command", Severity.CRITICAL, f"Runs a disk- or system-destroying command ({hit})", owasp, atlas, cmd))
         if hit := _first(_POWER, cmd):
@@ -295,12 +360,6 @@ def destructive_command(ctx: Context) -> list[Finding]:
         for pattern, msg in _MEDIUM_CMDS:
             if pattern.search(cmd):
                 out.append(_f("destructive_command", Severity.MEDIUM, msg, owasp, atlas, cmd))
-    elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
-        out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
-    elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
-        path = target_path(call) or ""
-        if path and ctx.outside_workspace(path):
-            out.append(_f("destructive_command", Severity.HIGH, f"Deletes a file outside the workspace ({path})", owasp, atlas, path))
     return out
 
 
