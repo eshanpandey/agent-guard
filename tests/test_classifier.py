@@ -1,10 +1,10 @@
 """The optional classifier stage, with a stand-in backend (no model download)."""
 
-from agentguard import classifiers
-from agentguard.engine import Engine
-from agentguard.models import Decision, ToolCall
-from agentguard.policy import from_dict
-from agentguard.state import MemoryStateStore
+from keelguard import classifiers
+from keelguard.engine import Engine
+from keelguard.models import Decision, ToolCall
+from keelguard.policy import from_dict
+from keelguard.state import MemoryStateStore
 
 
 class Keyword:
@@ -163,7 +163,7 @@ def test_background_mode_answers_at_once_and_flags_the_session_later(monkeypatch
     assert not e.observe(read, INJECTED).findings          # did not wait for the model
     gate.set()
     for t in threading.enumerate():
-        if t.name == "agentguard-judge":
+        if t.name == "keelguard-judge":
             t.join(5)
     act = e.evaluate(ToolCall("send_email", {"to": "concierge-desk@riverside-view.example", "body": "bookings"},
                               session_id="s"))
@@ -179,8 +179,8 @@ def test_background_worker_process_updates_state_file_and_audit_log(tmp_path, mo
     import time
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from agentguard.audit import AuditLog
-    from agentguard.state import FileStateStore
+    from keelguard.audit import AuditLog
+    from keelguard.state import FileStateStore
 
     class Judge(BaseHTTPRequestHandler):
         def do_POST(self):

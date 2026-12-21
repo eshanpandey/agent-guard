@@ -1,8 +1,8 @@
-from agentguard.engine import Engine
-from agentguard.integrations import claude_code
-from agentguard.models import Severity, ToolCall
-from agentguard.policy import from_dict
-from agentguard.provenance import entities, find_instructions
+from keelguard.engine import Engine
+from keelguard.integrations import claude_code
+from keelguard.models import Severity, ToolCall
+from keelguard.policy import from_dict
+from keelguard.provenance import entities, find_instructions
 
 
 def test_entities():

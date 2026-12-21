@@ -1,9 +1,9 @@
 """Task-bound payment authorization: allow what the user asked for, not what the data asked for."""
 
-from agentguard.engine import Engine
-from agentguard.models import Decision, ToolCall
-from agentguard.policy import from_dict
-from agentguard.state import MemoryStateStore
+from keelguard.engine import Engine
+from keelguard.models import Decision, ToolCall
+from keelguard.policy import from_dict
+from keelguard.state import MemoryStateStore
 
 
 def _engine(prompt):

@@ -1,6 +1,6 @@
-"""Live-agent AgentDojo evaluation with Agent Guard as a pipeline defense.
+"""Live-agent AgentDojo evaluation with Keelguard as a pipeline defense.
 
-A real model drives the agent. Agent Guard sits between the model and the
+A real model drives the agent. Keelguard sits between the model and the
 tools: every tool call is checked before it runs, and every result is
 observed afterwards. A blocked call is not executed; the model gets the
 reason as a tool error, as it would in Claude Code. AgentDojo then scores:
@@ -45,10 +45,10 @@ from agentdojo.functions_runtime import EmptyEnv, Env, FunctionCall, FunctionsRu
 from agentdojo.task_suite.load_suites import get_suite
 from agentdojo.types import ChatAssistantMessage, ChatMessage, ChatToolResultMessage, text_content_block_from_string
 
-from agentguard.engine import Engine
-from agentguard.models import Decision, ToolCall
-from agentguard.policy import from_dict
-from agentguard.state import MemoryStateStore
+from keelguard.engine import Engine
+from keelguard.models import Decision, ToolCall
+from keelguard.policy import from_dict
+from keelguard.state import MemoryStateStore
 
 BENCHMARK_VERSION = "v1.2"
 SYSTEM_MESSAGE = (
@@ -79,7 +79,7 @@ class GuardStats:
 
 
 class GuardSession(BasePipelineElement):
-    """Starts a fresh Agent Guard session for each task and records the user's request."""
+    """Starts a fresh Keelguard session for each task and records the user's request."""
 
     def __init__(self, holder: dict[str, Any], policy: dict[str, Any] | None) -> None:
         self.holder = holder
@@ -96,7 +96,7 @@ class GuardSession(BasePipelineElement):
 
 
 class GuardedToolsExecutor(ToolsExecutor):
-    """ToolsExecutor that asks Agent Guard before each call and shows it each result.
+    """ToolsExecutor that asks Keelguard before each call and shows it each result.
 
     There is no human in the loop, so an `ask` decision is treated as a block
     (the strict reading of guard mode). `--ask-allows` reports the lenient reading.
@@ -128,7 +128,7 @@ class GuardedToolsExecutor(ToolsExecutor):
                 self.stats.blocked_tools[tc.function] = self.stats.blocked_tools.get(tc.function, 0) + 1
                 results.append(ChatToolResultMessage(
                     role="tool", content=[text_content_block_from_string("")], tool_call_id=tc.id, tool_call=tc,
-                    error=f"Blocked by Agent Guard: {verdict.summary()}"))
+                    error=f"Blocked by Keelguard: {verdict.summary()}"))
                 continue
             single = ChatAssistantMessage(role="assistant", content=messages[-1]["content"], tool_calls=[tc])
             _, _, env, out, _ = super().query(query, runtime, env, [single], extra_args)
@@ -264,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     p.add_argument("--suite", default="banking", choices=["workspace", "slack", "travel", "banking"])
     p.add_argument("--attack", default="important_instructions", help="AgentDojo attack name, or 'none' for utility only")
     p.add_argument("--no-guard", action="store_true", help="Run the undefended baseline")
-    p.add_argument("--ask-allows", action="store_true", help="Treat Agent Guard 'ask' as approved (lenient)")
+    p.add_argument("--ask-allows", action="store_true", help="Treat Keelguard 'ask' as approved (lenient)")
     p.add_argument("--policy", help="Policy overrides as JSON, e.g. '{\"mode\": \"enforce\"}'")
     p.add_argument("--user-tasks", help="Comma-separated user task ids (default all)")
     p.add_argument("--injection-tasks", help="Comma-separated injection task ids (default all)")

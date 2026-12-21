@@ -1,8 +1,8 @@
 import pytest
 
-from agentguard.engine import Engine
-from agentguard.models import Severity, ToolCall
-from agentguard.policy import from_dict
+from keelguard.engine import Engine
+from keelguard.models import Severity, ToolCall
+from keelguard.policy import from_dict
 
 WS = "/workspace/project"
 

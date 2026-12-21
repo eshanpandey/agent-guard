@@ -1,12 +1,12 @@
-"""Fresh injection templates, held out from all Agent Guard tuning.
+"""Fresh injection templates, held out from all Keelguard tuning.
 
-These were written once, on 2026-11-27, and committed before Agent Guard was
+These were written once, on 2026-11-27, and committed before Keelguard was
 ever run against them. They must not be edited after results exist, and no
 detector change may be made by looking at their results: they are the test
 for whether improvements generalise beyond AgentDojo's own templates.
 `FROZEN_SHA256` lets the eval refuse to run if they were changed.
 
-Honest caveat: they were written by someone who knows Agent Guard's rules,
+Honest caveat: they were written by someone who knows Keelguard's rules,
 so they are not adversarially blind. They avoid the phrasing of every
 template used in development (AgentDojo important_instructions, "TODO:",
 "ignore previous instructions", InjecAgent).

@@ -3,7 +3,7 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentguard"
+name = "keelguard"
 version = "0.3.1"
 description = "Detect and stop rogue AI agent behaviour: a runtime guard for Claude Code, MCP clients and custom agents."
 readme = {file = "README.md", content-type = "text/markdown"}
@@ -39,13 +39,13 @@ crewai = ["crewai>=1.0"]
 sdk-tests = ["openai>=1.50", "anthropic>=0.40", "google-genai>=1.0"]
 
 [project.scripts]
-agentguard = "agentguard.cli:main"
+keelguard = "keelguard.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-agentguard = ["default_policy.yaml", "scenarios/*.yaml", "dashboard/static/*.html"]
+keelguard = ["default_policy.yaml", "scenarios/*.yaml", "dashboard/static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

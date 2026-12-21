@@ -1,15 +1,15 @@
 {
-  "name": "agent-guard",
+  "name": "keelguard",
   "owner": {
     "name": "Eshan Pandey",
     "url": "https://github.com/eshanpandey"
   },
   "metadata": {
-    "description": "Agent Guard: a runtime guard that flags and blocks rogue AI agent behaviour."
+    "description": "Keelguard: a runtime guard that flags and blocks rogue AI agent behaviour."
   },
   "plugins": [
     {
-      "name": "agent-guard",
+      "name": "keelguard",
       "source": "./",
       "description": "Checks every Claude Code tool call before it runs and blocks or asks about rogue actions, with a tamper-evident audit log.",
       "version": "0.3.1",

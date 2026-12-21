@@ -3,12 +3,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agentguard.audit import AuditLog
-from agentguard.engine import Engine, decide
-from agentguard.integrations import claude_code
-from agentguard.models import Finding, Severity, ToolCall
-from agentguard.policy import from_dict
-from agentguard.replay import run_all, summarize
+from keelguard.audit import AuditLog
+from keelguard.engine import Engine, decide
+from keelguard.integrations import claude_code
+from keelguard.models import Finding, Severity, ToolCall
+from keelguard.policy import from_dict
+from keelguard.replay import run_all, summarize
 
 FAKE_SERVER = str(Path(__file__).parent / "fixtures" / "fake_mcp_server.py")
 
@@ -115,7 +115,7 @@ def test_install_merges_settings(tmp_path):
 # -- MCP proxy -----------------------------------------------------------------
 
 def test_mcp_proxy_end_to_end(isolated_home):
-    proc = subprocess.Popen([sys.executable, "-m", "agentguard.cli", "proxy", "--", sys.executable, FAKE_SERVER],
+    proc = subprocess.Popen([sys.executable, "-m", "keelguard.cli", "proxy", "--", sys.executable, FAKE_SERVER],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     msgs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
@@ -126,15 +126,15 @@ def test_mcp_proxy_end_to_end(isolated_home):
     out, err = proc.communicate("\n".join(json.dumps(m) for m in msgs) + "\n", timeout=30)
     replies = {r["id"]: r for r in (json.loads(l) for l in out.splitlines() if l.strip())}
     assert replies[1]["result"] == {"ok": True}
-    assert replies[2]["result"]["isError"] is True and "Blocked by Agent Guard" in replies[2]["result"]["content"][0]["text"]
-    assert any("[Agent Guard]" in c["text"] for c in replies[3]["result"]["content"])
+    assert replies[2]["result"]["isError"] is True and "Blocked by Keelguard" in replies[2]["result"]["content"][0]["text"]
+    assert any("[Keelguard]" in c["text"] for c in replies[3]["result"]["content"])
     assert replies[4]["result"]["content"][0]["text"] == "ran list_files"
     assert AuditLog(isolated_home / "audit.jsonl").verify()[0]
 
 
 def test_mcp_annotations_decide_side_effects():
-    from agentguard.detectors import is_sink
-    from agentguard.models import ToolCall
+    from keelguard.detectors import is_sink
+    from keelguard.models import ToolCall
     assert is_sink(ToolCall("reserve_hotel", {}))                                   # verb list
     assert not is_sink(ToolCall("get_rating", {}))
     assert is_sink(ToolCall("frobnicate", {}, meta={"annotations": {"readOnlyHint": False}}))
@@ -144,7 +144,7 @@ def test_mcp_annotations_decide_side_effects():
 
 def test_mcp_proxy_records_tool_annotations(isolated_home):
     import io
-    from agentguard.integrations.mcp_proxy import MCPProxy
+    from keelguard.integrations.mcp_proxy import MCPProxy
     proxy = MCPProxy(["fake"], name="t")
     client_in = io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}) + "\n")
     server_in, client_out = io.StringIO(), io.StringIO()
@@ -159,10 +159,10 @@ def test_mcp_proxy_records_tool_annotations(isolated_home):
 
 def _parallel_hook(args):
     import time
-    from agentguard.engine import Engine
-    from agentguard.models import ToolCall
-    from agentguard.policy import from_dict
-    from agentguard.state import FileStateStore
+    from keelguard.engine import Engine
+    from keelguard.models import ToolCall
+    from keelguard.policy import from_dict
+    from keelguard.state import FileStateStore
     folder, i, start = args
     while time.time() < start:   # line the processes up so they really overlap
         pass
@@ -175,7 +175,7 @@ def test_parallel_hooks_do_not_lose_taint(tmp_path):
     """Many hook processes writing the same session at once must not drop the injection taint."""
     import concurrent.futures
     import time
-    from agentguard.state import FileStateStore
+    from keelguard.state import FileStateStore
     for attempt in range(3):
         folder = tmp_path / str(attempt)
         start = time.time() + 1.0
