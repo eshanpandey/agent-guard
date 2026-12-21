@@ -18,13 +18,14 @@ from ..audit import AuditLog, home
 from ..engine import Engine
 from ..models import Decision, ToolCall
 from ..policy import load as load_policy
+from ..policy import user_auto_approve
 from ..state import FileStateStore
 
 HOOK_COMMAND = "roguestop hook claude-code"
 
 
 def _engine(cwd: str | None) -> Engine:
-    return Engine(load_policy(search_from=cwd), FileStateStore(home() / "state"), AuditLog())
+    return Engine(load_policy(search_from=cwd), FileStateStore(home() / "state"), AuditLog(), auto_approve=user_auto_approve())
 
 
 def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any] | None:

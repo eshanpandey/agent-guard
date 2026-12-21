@@ -85,8 +85,8 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
                      f"\nPrompts you didn't have to click: {summary['auto_approved']} calls were checked and approved by RogueStop. "
                      f"Only {summary['needed_you']} needed you (blocked or asked).")
     elif summary["events"]:
-        lines.append("\nAuto-approve is off, so your agent still prompts you for everything it normally prompts for. "
-                     "Set `auto_approve: true` in .roguestop.yaml (Claude Code) to let RogueStop approve calls with no findings." + ("\n" if md else ""))
+        lines.append("\nNo calls were auto-approved. Your agent's own prompts are unchanged. To let RogueStop approve routine calls "
+                     "(Claude Code only), set `auto_approve: true` in ~/.roguestop/policy.yaml." + ("\n" if md else ""))
     lines.append(h("By OWASP Agentic Top 10"))
     if md:
         lines += ["", "| ID | Risk | Findings |", "| --- | --- | --- |"]

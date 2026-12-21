@@ -6,9 +6,10 @@
 # enforce: block high and critical actions, ask about medium ones
 mode: guard
 
-# false (default): RogueStop only blocks or asks, and the agent's own permission prompts stay as they are.
-# true: calls with no findings are approved by RogueStop itself, so the agent does not prompt you for them
-#       (Claude Code only for now). Blocked and asked calls are unchanged. Opt in once you trust the rules.
+# Claude Code only, and only honoured in YOUR policy (ROGUESTOP_POLICY or ~/.roguestop/policy.yaml), never in a
+# project file. true: RogueStop approves read/edit tools inside the workspace and a short list of routine commands
+# (git status, tests, linters...) itself, so Claude Code does not prompt you for them. Everything else keeps Claude
+# Code's normal prompt. Blocked and asked calls are unchanged.
 auto_approve: false
 
 # Files outside this folder count as "outside the workspace". Defaults to the agent's cwd.

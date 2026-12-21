@@ -20,4 +20,4 @@ def test_report_says_when_auto_approve_is_off():
 
     s = build([{"decision": "allow", "tool": "Bash", "findings": []}])
     assert s["auto_approved"] == 0
-    assert "Auto-approve is off" in render(s, "text")
+    assert "No calls were auto-approved" in render(s, "text")

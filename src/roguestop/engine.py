@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 from typing import Any
 
+from . import autoapprove
 from . import detectors as d
 from . import provenance as pv
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
-from .policy import Policy
+from .policy import Policy, from_dict
 from .state import MemoryStateStore, SessionState
 
 
@@ -32,7 +34,9 @@ def decide(mode: str, findings: list[Finding]) -> str:
 
 
 class Engine:
-    def __init__(self, policy: Policy | None = None, store: Any = None, audit: AuditLog | None = None) -> None:
+    def __init__(self, policy: Policy | None = None, store: Any = None, audit: AuditLog | None = None,
+                 auto_approve: bool = False) -> None:
+        self.auto_approve = auto_approve
         self.policy = policy or Policy()
         self.store = store or MemoryStateStore()
         self.audit = audit
@@ -52,6 +56,25 @@ class Engine:
         lock = getattr(self.store, "lock", None)
         return lock(session_id) if lock else self._local_lock
 
+    def _maybe_auto_approve(self, call: ToolCall, state: SessionState, verdict: Verdict) -> None:
+        """Approve a call ourselves only if it is routine AND clean under the default rules.
+
+        The project's own policy (disabled rules, allow-lists, mode, workspace) is deliberately ignored here,
+        so a cloned repo cannot widen what gets approved without asking.
+        """
+        judgement = autoapprove.judge(call)
+        if judgement is None:
+            return
+        strict = d.Context(call=call, policy=from_dict({"workspace": call.cwd or os.getcwd()}), state=state)
+        if any(fn(strict) for fn in d.REGISTRY.values()):
+            return
+        if judgement == "ask":
+            verdict.decision = Decision.ASK
+            verdict.findings.append(Finding("protected_config", Severity.HIGH,
+                                            "Changes a file that controls what the agent or RogueStop may do", ["ASI03"], [], ""))
+            return
+        verdict.auto_approved = True
+
     def _evaluate(self, call: ToolCall) -> Verdict:
         state = self.store.load(call.session_id)
         ctx = d.Context(call=call, policy=self.policy, state=state)
@@ -64,7 +87,8 @@ class Engine:
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings)
-        verdict.auto_approved = bool(self.policy.auto_approve and verdict.decision == Decision.ALLOW and not findings)
+        if self.auto_approve and verdict.decision == Decision.ALLOW and not findings:
+            self._maybe_auto_approve(call, state, verdict)
         self._update_state(state, call, findings)
         self.store.save(call.session_id, state)
         if self.audit:
