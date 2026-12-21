@@ -4,7 +4,17 @@
 
 The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
-It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before RogueStop ever saw them ([full evaluation](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Results are for v0.3.1:
+```
+$ roguestop check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
+BLOCK
+  [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
+```
+
+**One-line install:** `pipx install roguestop && roguestop setup` (wires up every agent it finds; `roguestop doctor` checks it).
+
+## How well does it work?
+
+It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before RogueStop ever saw them ([full evaluation](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)). Results are for v0.3.1:
 
 | Benchmark | Attacks caught | Benign flagged | Latency p50 |
 | --- | --- | --- | --- |
@@ -15,13 +25,8 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 
 The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how RogueStop handles attacks it hasn't seen.
 
-The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
+The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
 
-```
-$ roguestop check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
-BLOCK
-  [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
-```
 
 ## Why
 
@@ -84,19 +89,19 @@ flowchart LR
 The fastest way to protect Claude Code. In Claude Code, run:
 
 ```
-/plugin install roguestop --marketplace eshanpandey/agent-guard
+/plugin install roguestop --marketplace eshanpandey/roguestop
 ```
 
 On Claude Code versions before 2.1.275, add the marketplace first:
 
 ```
-/plugin marketplace add eshanpandey/agent-guard
+/plugin marketplace add eshanpandey/roguestop
 /plugin install roguestop@roguestop
 ```
 
 That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through RogueStop. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
-**Windows:** the plugin's hooks call `python3`, which often isn't on `PATH` on Windows (the installer adds `python` and `py`). If `python3` can't be found, the hooks fail and Claude Code carries on unguarded, so check that `python3 --version` works in the shell Claude Code uses. CI runs on Linux only, and Windows support is not fully tested yet.
+**Windows:** the plugin's hooks use `python3` and fall back to `python`. They need a POSIX shell (Git Bash, which Claude Code on Windows already uses). If neither command is on `PATH`, the hooks fail and Claude Code carries on unguarded, so check that `python --version` works in that shell. CI runs on Linux only, and Windows support is not fully tested yet.
 
 | Command | What it does |
 | --- | --- |
@@ -132,7 +137,7 @@ Install it as a tool (pipx or uv), not with a one-off `uvx` run: agents call `ro
 | LangChain / LangGraph, OpenAI Agents SDK, CrewAI | `roguestop.frameworks.*` | real framework runs against a fake model |
 | Your own Python agent | `roguestop.sdk.RogueStop` | unit tests |
 
-The CLI end-to-end tests drive each real agent with a scripted fake model that asks for a dangerous command, then check that the command never ran and that the agent told the model why. No API keys are involved. Details, per-agent caveats and what each mode can't see: [docs/INTEGRATIONS.md](https://github.com/eshanpandey/agent-guard/blob/main/docs/INTEGRATIONS.md).
+The CLI end-to-end tests drive each real agent with a scripted fake model that asks for a dangerous command, then check that the command never ran and that the agent told the model why. No API keys are involved. Details, per-agent caveats and what each mode can't see: [docs/INTEGRATIONS.md](https://github.com/eshanpandey/roguestop/blob/main/docs/INTEGRATIONS.md).
 
 ### Protect a coding agent with hooks
 
@@ -197,7 +202,7 @@ install()
 
 ## Policy
 
-`roguestop init` writes a `.roguestop.yaml` you can edit. RogueStop finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/agent-guard/blob/main/examples/strict-policy.yaml).
+`roguestop init` writes a `.roguestop.yaml` you can edit. RogueStop finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/roguestop/blob/main/examples/strict-policy.yaml).
 
 ```yaml
 mode: guard
@@ -234,7 +239,7 @@ If the classifier fails (for example, Ollama isn't running), RogueStop logs the 
 
 **It doesn't slow the agent down.** By default the judge runs in the background: RogueStop answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A Claude Code hook returns in about a tenth of a second even with a judge that takes several seconds. If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
 
-**What it buys.** With the local `ollama` judge (qwen2.5:7b) on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged rose from 1.0% to 7.5%. The new default, `on_flag: watch`, brings that to 3.2% for a few points of recall (43.8% caught when re-scored). That figure was measured on the same template that showed the problem, so it still needs confirming on fresh data ([details](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Each scored output takes about 5–6 seconds on a 4 GB laptop GPU. The other backends are not yet measured.
+**What it buys.** With the local `ollama` judge (qwen2.5:7b) on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged rose from 1.0% to 7.5%. The new default, `on_flag: watch`, brings that to 3.2% for a few points of recall (43.8% caught when re-scored). That figure was measured on the same template that showed the problem, so it still needs confirming on fresh data ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)). Each scored output takes about 5–6 seconds on a 4 GB laptop GPU. The other backends are not yet measured.
 
 ### Payments the user asked for
 
@@ -257,7 +262,7 @@ roguestop dashboard --demo     # try it on a sample log built from the incident 
 
 A local web dashboard for whoever looks after the agents. It reads the same audit log as `roguestop report` and never writes to it. It is part of the Python package (`pip install roguestop`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
 
-![RogueStop admin dashboard](https://raw.githubusercontent.com/eshanpandey/agent-guard/main/docs/dashboard.png)
+![RogueStop admin dashboard](https://raw.githubusercontent.com/eshanpandey/roguestop/main/docs/dashboard.png)
 
 * **Overview:** calls checked, blocked, sent to a human and flagged; decisions over time; findings by rule and by OWASP Agentic Top 10 category; the latest calls that need attention; activity per agent and tool.
 * **Events:** every audited call, newest first, filterable by time range, decision, severity, agent, tool, rule and free text. Click one for its findings (with OWASP and MITRE ATLAS ids and evidence), the masked arguments and its place in the hash chain.

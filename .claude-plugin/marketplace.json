@@ -14,7 +14,7 @@
       "description": "Checks every Claude Code tool call before it runs and blocks or asks about rogue actions, with a tamper-evident audit log.",
       "version": "0.3.1",
       "category": "security",
-      "homepage": "https://github.com/eshanpandey/agent-guard"
+      "homepage": "https://github.com/eshanpandey/roguestop"
     }
   ]
 }
