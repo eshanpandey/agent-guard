@@ -220,18 +220,5 @@ def load(path: str | os.PathLike[str] | None = None, search_from: str | None = N
     return from_dict({})
 
 
-def user_auto_approve() -> bool:
-    """`auto_approve: true` counts only in the user's own policy (ROGUESTOP_POLICY or ~/.roguestop/policy.yaml),
-    never in a project file that a cloned repo could ship. Only a real boolean true turns it on."""
-    env = os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY")
-    candidates = [Path(env)] if env else [Path(os.environ.get("ROGUESTOP_HOME") or Path.home() / ".roguestop") / "policy.yaml"]
-    for path in candidates:
-        try:
-            return _read(path).get("auto_approve") is True
-        except (OSError, ValueError, AttributeError):
-            return False
-    return False
-
-
 def default_policy_text() -> str:
     return resources.files("roguestop").joinpath("default_policy.yaml").read_text()

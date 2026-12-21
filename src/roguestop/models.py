@@ -72,7 +72,6 @@ class Finding:
 class Verdict:
     decision: str
     findings: list[Finding] = field(default_factory=list)
-    auto_approved: bool = False  # the policy let RogueStop approve this call itself (no prompt for the user)
 
     @property
     def max_severity(self) -> Severity | None:
@@ -85,14 +84,11 @@ class Verdict:
         return "; ".join(f"[{f.severity}] {f.rule_id}: {f.message}" for f in top)
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+        return {
             "decision": self.decision,
             "max_severity": str(self.max_severity) if self.max_severity is not None else None,
             "findings": [f.to_dict() for f in self.findings],
         }
-        if self.auto_approved:
-            out["auto_approved"] = True
-        return out
 
 
 def _flatten(value: Any) -> str:

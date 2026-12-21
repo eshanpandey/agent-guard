@@ -1,7 +1,5 @@
 # RogueStop
 
-**Fewer prompts, safer agents.** RogueStop checks every tool call and stops or asks about the dangerous ones. If you opt in (`auto_approve: true` in your own `~/.roguestop/policy.yaml`, Claude Code only), it also approves routine calls itself, such as tests, `git status` and edits inside your project, so your agent stops asking about them. `roguestop report` then shows how many prompts that saved.
-
 **Catches rogue AI agent behaviour before it does damage.** RogueStop checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
 
 The detection rules are built from real incidents. Out of the box it flags or stops **all 16 replayed real-world incidents** (6 blocked, 6 sent to you for approval, 4 flagged in the log only), from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
@@ -281,8 +279,6 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 `src/roguestop/scenarios/` holds real incidents rebuilt as safe tool-call traces (defanged hosts, no payloads) plus normal sessions that must stay quiet. `roguestop replay` scores both. CI runs it on every push, so a rule change that misses an incident, or starts flagging normal work, fails the build. To add an incident, add a YAML scenario with its source link.
 
 ## Limits
-
-- `auto_approve` is off by default and works with Claude Code only. It is read only from your own policy (`ROGUESTOP_POLICY` or `~/.roguestop/policy.yaml`), never from a project's `.roguestop.yaml`, so a cloned repo cannot turn it on. It approves an allow-list only: read and edit tools inside the project, and routine commands (tests, linters, read-only git, `ls`, `grep`). Everything else, including commands no rule flags, keeps Claude Code's normal prompt, and edits to `.roguestop.yaml`, `.claude/`, `.git/` and `.mcp.json` always ask. Blocked and asked calls are unchanged. Because edits and tests are both approved, an agent can write code and then run it through `pytest` or `npm test` without a prompt; turn the option on only for projects whose test commands you trust.
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.

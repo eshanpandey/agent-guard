@@ -3,8 +3,7 @@
 Claude Code runs `roguestop hook claude-code` before (PreToolUse) and after
 (PostToolUse) every tool call, passing a JSON event on stdin. We answer with a
 permission decision: deny for blocked calls, ask for calls a human should
-confirm, and nothing at all for allowed or merely flagged calls. With
-`auto_approve: true` in the policy, calls with no findings get an explicit allow.
+confirm, and nothing at all for allowed or merely flagged calls.
 """
 
 from __future__ import annotations
@@ -18,14 +17,13 @@ from ..audit import AuditLog, home
 from ..engine import Engine
 from ..models import Decision, ToolCall
 from ..policy import load as load_policy
-from ..policy import user_auto_approve
 from ..state import FileStateStore
 
 HOOK_COMMAND = "roguestop hook claude-code"
 
 
 def _engine(cwd: str | None) -> Engine:
-    return Engine(load_policy(search_from=cwd), FileStateStore(home() / "state"), AuditLog(), auto_approve=user_auto_approve())
+    return Engine(load_policy(search_from=cwd), FileStateStore(home() / "state"), AuditLog())
 
 
 def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any] | None:
@@ -55,14 +53,6 @@ def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny" if verdict.decision == Decision.BLOCK else "ask",
                     "permissionDecisionReason": f"RogueStop: {verdict.summary()}",
-                }
-            }
-        if verdict.auto_approved:
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow",
-                    "permissionDecisionReason": "RogueStop: checked, no findings",
                 }
             }
         return None

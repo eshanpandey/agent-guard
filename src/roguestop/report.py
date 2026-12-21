@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 OWASP_AGENTIC = {
     "ASI01": "Agent Goal Hijack",
@@ -44,11 +45,8 @@ def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     sessions: set[str] = set()
     critical: list[dict[str, Any]] = []
     total = 0
-    auto_approved = 0
     for rec in records:
         total += 1
-        if rec.get("auto_approved"):
-            auto_approved += 1
         sessions.add(rec.get("session", "?"))
         decisions[rec.get("decision", "?")] += 1
         for f in rec.get("findings", []):
@@ -62,8 +60,6 @@ def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "events": total,
         "sessions": len(sessions),
         "decisions": dict(decisions),
-        "auto_approved": auto_approved,
-        "needed_you": decisions.get("block", 0) + decisions.get("ask", 0),
         "severities": dict(severities),
         "owasp": dict(sorted(owasp.items())),
         "rules": dict(rules.most_common()),
@@ -79,14 +75,6 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
     d = summary["decisions"]
     lines.append(f"\n{summary['events']} events across {summary['sessions']} sessions: "
                  f"{d.get('block', 0)} blocked, {d.get('ask', 0)} sent to a human, {d.get('flag', 0)} flagged, {d.get('allow', 0)} allowed.")
-    if summary.get("auto_approved"):
-        lines.append(f"\nPrompts you didn't have to click: {summary['auto_approved']} calls were checked and approved by RogueStop. "
-                     f"Only {summary['needed_you']} needed you (blocked or asked).\n" if md else
-                     f"\nPrompts you didn't have to click: {summary['auto_approved']} calls were checked and approved by RogueStop. "
-                     f"Only {summary['needed_you']} needed you (blocked or asked).")
-    elif summary["events"]:
-        lines.append("\nNo calls were auto-approved. Your agent's own prompts are unchanged. To let RogueStop approve routine calls "
-                     "(Claude Code only), set `auto_approve: true` in ~/.roguestop/policy.yaml." + ("\n" if md else ""))
     lines.append(h("By OWASP Agentic Top 10"))
     if md:
         lines += ["", "| ID | Risk | Findings |", "| --- | --- | --- |"]
