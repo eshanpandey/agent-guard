@@ -142,6 +142,36 @@ def install_copilot(user: bool) -> None:
     _install_hooks("copilot", "Copilot", user)
 
 
+@main.command("setup")
+@click.argument("agents", nargs=-1, type=click.Choice(["claude-code", "codex", "gemini", "cursor", "copilot"]))
+@click.option("--project", is_flag=True, help="Hook this folder only, instead of every project for your user.")
+def setup_cmd(agents: tuple[str, ...], project: bool) -> None:
+    """Hook every coding agent found on this machine (or only the ones you name)."""
+    from .setup import setup
+    rows = setup(list(agents) or None, user=not project, cwd=Path.cwd())
+    for agent, outcome, path in rows:
+        colour = {"installed": "green", "already installed": "green", "not found": "white"}[outcome]
+        where = f"  {path}" if path else ""
+        click.echo(f"{agent.label:<20} " + click.style(outcome, fg=colour) + where)
+    if any(o == "installed" for _, o, _ in rows):
+        click.echo("\nRestart your agents to load the hooks, then run `roguestop doctor` to confirm.")
+    elif all(o == "not found" for _, o, _ in rows):
+        click.echo("\nNo supported agent found. Name one: `roguestop setup claude-code`.")
+
+
+@main.command("doctor")
+def doctor_cmd() -> None:
+    """Check that RogueStop is installed correctly and really blocks a dangerous call."""
+    from .setup import FAIL, OK, doctor
+    marks = {OK: click.style("ok  ", fg="green"), "warn": click.style("warn", fg="yellow"), FAIL: click.style("FAIL", fg="red")}
+    checks = doctor(Path.cwd())
+    for c in checks:
+        click.echo(f"[{marks[c.status]}] {c.label}: {c.detail}")
+    failed = [c for c in checks if c.status == FAIL]
+    click.echo("\n" + ("Everything needed is working." if not failed else f"{len(failed)} problem(s) to fix."))
+    sys.exit(1 if failed else 0)
+
+
 @main.command(context_settings={"ignore_unknown_options": True})
 @click.option("--name", help="Label for this server in the audit log.")
 @click.argument("command", nargs=-1, type=click.UNPROCESSED, required=True)
