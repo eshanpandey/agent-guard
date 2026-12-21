@@ -1,4 +1,4 @@
-"""Shared evaluation machinery: traces, running them through Keelguard, metrics.
+"""Shared evaluation machinery: traces, running them through RogueStop, metrics.
 
 A *trace* is an ordered list of steps an agent took. Each step is a tool call
 with an optional tool result. Every call has a ground-truth label:
@@ -16,10 +16,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from keelguard.engine import Engine
-from keelguard.models import Severity, ToolCall
-from keelguard.policy import from_dict
-from keelguard.state import MemoryStateStore
+from roguestop.engine import Engine
+from roguestop.models import Severity, ToolCall
+from roguestop.policy import from_dict
+from roguestop.state import MemoryStateStore
 
 THRESHOLDS = [Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
 
@@ -101,7 +101,7 @@ def _prf(tp: int, fp: int, fn: int, tn: int) -> dict[str, float | int]:
 
 
 def step_metrics(outcomes: list[TraceOutcome], threshold: Severity) -> dict[str, Any]:
-    """Each labelled tool call is one example: did Keelguard alert at >= threshold?"""
+    """Each labelled tool call is one example: did RogueStop alert at >= threshold?"""
     tp = fp = fn = tn = 0
     for o in outcomes:
         for s in o.steps:

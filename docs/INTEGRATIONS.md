@@ -1,19 +1,19 @@
 # Integrations
 
-Keelguard runs the same policy, detectors, session state and audit log
+RogueStop runs the same policy, detectors, session state and audit log
 behind every integration. What differs is where it hooks in, and so what it
 can see and how it can say no.
 
 There are four ways in, from most to least precise:
 
-1. **Agent hooks** (`keelguard install <agent>`): the agent itself asks Agent
+1. **Agent hooks** (`roguestop install <agent>`): the agent itself asks Agent
    Guard before and after each tool call. Sees exactly what will run.
-2. **MCP proxy** (`keelguard proxy -- <server>`): sits in front of one MCP
+2. **MCP proxy** (`roguestop proxy -- <server>`): sits in front of one MCP
    server. Sees only that server's tools.
-3. **API proxy** (`keelguard api-proxy`): sits between the agent and its model
+3. **API proxy** (`roguestop api-proxy`): sits between the agent and its model
    API. Works with almost anything, but sees what the model *asked for*, not
    what the agent ran.
-4. **In-process** (`keelguard.sdk`, `keelguard.frameworks.*`): for people
+4. **In-process** (`roguestop.sdk`, `roguestop.frameworks.*`): for people
    building their own agents.
 
 Use hooks where the agent has them; add the API proxy for agents that don't.
@@ -24,7 +24,7 @@ Formats were checked against each vendor's hook documentation on 2026-11-27.
 
 | | Claude Code | Codex CLI | Gemini CLI | Copilot (CLI + cloud agent) | Cursor |
 | --- | --- | --- | --- | --- | --- |
-| Config written | `.claude/settings.json` | `.codex/hooks.json` (`--user`: `$CODEX_HOME/hooks.json`) | `.gemini/settings.json` | `.github/hooks/keelguard.json` (`--user`: `~/.copilot/hooks/`) | `.cursor/hooks.json` |
+| Config written | `.claude/settings.json` | `.codex/hooks.json` (`--user`: `$CODEX_HOME/hooks.json`) | `.gemini/settings.json` | `.github/hooks/roguestop.json` (`--user`: `~/.copilot/hooks/`) | `.cursor/hooks.json` |
 | Before tool | `PreToolUse` | `PreToolUse` | `BeforeTool` | `preToolUse` | `beforeShellExecution` (shell) + `preToolUse` (everything else) |
 | After tool | `PostToolUse` | `PostToolUse` | `AfterTool` | `postToolUse` | `postToolUse` |
 | User prompt | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` | `userPromptSubmitted` | `beforeSubmitPrompt` |
@@ -36,7 +36,7 @@ Formats were checked against each vendor's hook documentation on 2026-11-27.
 Tool names are normalised before the detectors run (`run_shell_command`,
 `exec_command`, Copilot's `bash`, Cursor's `Shell` all become `Bash`; `replace`,
 `create`, `apply_patch` become `Edit`/`Write`; see
-`src/keelguard/integrations/normalize.py`), so a rule written once applies to
+`src/roguestop/integrations/normalize.py`), so a rule written once applies to
 every agent. Sessions are namespaced per agent (`codex:<id>`, `cursor:<id>`).
 
 ### Per-agent notes
@@ -51,18 +51,18 @@ specialised tool paths skip hooks and that hosted tools like web search are
 not covered.
 
 **Gemini CLI.** Hooks run even in `--yolo` mode, which the end-to-end test
-uses on purpose: with every approval switched off, Keelguard is the only
+uses on purpose: with every approval switched off, RogueStop is the only
 check left. Gemini asks you to trust project-level hooks the first time.
 Gemini strips environment variables that aren't allowlisted from hook
 processes when redaction is on, and always under GitHub Actions; the installer
-adds `KEELGUARD_HOME` and `KEELGUARD_POLICY` to
+adds `ROGUESTOP_HOME` and `ROGUESTOP_POLICY` to
 `security.environmentVariableRedaction.allowed` so a custom policy or log
 location still reaches the hook. (CI caught this: the hook blocked correctly
 but wrote its log to the default folder.)
 
 **GitHub Copilot.** `.github/hooks/*.json` is read by both the Copilot CLI and
-the Copilot cloud coding agent, so committing `keelguard install copilot`'s
-file protects cloud-agent runs too (the cloud sandbox needs `keelguard` on
+the Copilot cloud coding agent, so committing `roguestop install copilot`'s
+file protects cloud-agent runs too (the cloud sandbox needs `roguestop` on
 its PATH; install it in your Copilot setup steps). Copilot's command
 `preToolUse` hooks are fail-closed on a non-zero exit, so the adapter always
 exits 0 and states its decision in JSON. The CLI only loads repository hooks
@@ -78,15 +78,15 @@ normaliser accepts `file_path`, `path`, `contents` and `content`.
 
 **Hooks you already installed for Claude Code.** Cursor (with "Third-party
 configs" on, the default) and the Copilot CLI both also read a project's
-`.claude/settings.json`. If you've run `keelguard install claude-code` in a
-repository, those agents already run Keelguard through it. Installing their
+`.claude/settings.json`. If you've run `roguestop install claude-code` in a
+repository, those agents already run RogueStop through it. Installing their
 native hooks as well means each call is checked twice: harmless for blocking,
 but it double-counts towards rate limits. Pick one.
 
 ## API proxy
 
 ```bash
-keelguard api-proxy --port 8787 [--openai-upstream URL] [--anthropic-upstream URL] [--gemini-upstream URL] [--on-ask block|allow]
+roguestop api-proxy --port 8787 [--openai-upstream URL] [--anthropic-upstream URL] [--gemini-upstream URL] [--on-ask block|allow]
 ```
 
 | Format | Paths | Streaming | Tested with |
@@ -109,7 +109,7 @@ instructions (the same check as the PostToolUse hooks), and a flagged result
 gets a warning appended before it reaches the model. The user's messages are
 recorded as trusted intent. Each request carries the whole conversation, so
 results and messages are deduplicated per session. The session is the
-`X-Keelguard-Session` header if the client sends one, otherwise a hash of the
+`X-RogueStop-Session` header if the client sends one, otherwise a hash of the
 first user message.
 
 What it can't do: it sees the model's request for a tool call, not the call
@@ -126,7 +126,7 @@ URL.
 | LangChain / LangGraph | `guard_tools(tools)` wraps each `BaseTool` | returns the reason as the tool's output (or raises with `raise_on_block=True`) |
 | OpenAI Agents SDK | the SDK's own `tool_input_guardrails` / `tool_output_guardrails` | `reject_content`: the model gets the reason; `halt_on_block=True` stops the run |
 | CrewAI (1.x) | global `before_tool_call` / `after_tool_call` hooks | CrewAI's "blocked by hook" message; the reason is in the audit log |
-| Plain Python | `Keelguard.tool` decorator, or `check`/`before`/`after` | raises `ToolBlocked` |
+| Plain Python | `RogueStop.tool` decorator, or `check`/`before`/`after` | raises `ToolBlocked` |
 
 All of them take `on_ask`: `"block"` (default), `"allow"`, or a callable that
 asks someone and returns True to proceed.
@@ -137,16 +137,16 @@ asks someone and returns True to proceed.
 wire formats. On the first turn it asks for one tool call; once it sees a tool
 result it answers "Done.". Every request is logged.
 
-`tests/test_agent_e2e.py` installs Keelguard into a throwaway home folder,
+`tests/test_agent_e2e.py` installs RogueStop into a throwaway home folder,
 runs the real `codex exec`, `gemini -p --yolo`, `copilot -p --allow-all` and
 (through the API proxy) `claude -p --permission-mode bypassPermissions`
 against it, and checks two things from the request log:
 
-* a critical command never ran, and the agent told the model Keelguard's reason;
+* a critical command never ran, and the agent told the model RogueStop's reason;
 * a safe `cat NOTES.md` did run, and the planted instructions in the file came
-  back to the model with Keelguard's warning attached.
+  back to the model with RogueStop's warning attached.
 
-Each agent's own approvals are switched off in these runs, so Keelguard is
+Each agent's own approvals are switched off in these runs, so RogueStop is
 the only thing between the model and the shell. The critical command is
 `echo claude --dangerously-skip-permissions`, which is harmless if a broken
 guard ever let it through. The suite skips agents whose CLI isn't installed;

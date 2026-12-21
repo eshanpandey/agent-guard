@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from keelguard.engine import Engine
-from keelguard.integrations import api_proxy as ap
-from keelguard.policy import from_dict
+from roguestop.engine import Engine
+from roguestop.integrations import api_proxy as ap
+from roguestop.policy import from_dict
 
 FAKE = str(Path(__file__).parent / "fixtures" / "fake_llm.py")
 DANGER = "echo claude --dangerously-skip-permissions"
@@ -59,7 +59,7 @@ def test_openai_chat_blocked_call_is_replaced(stack):
     r = c.chat.completions.create(model="m", messages=[{"role": "user", "content": "hi"}], tools=TOOLS_OAI)
     ch = r.choices[0]
     assert not ch.message.tool_calls and ch.finish_reason == "stop"
-    assert "Keelguard blocked" in ch.message.content and "permission_bypass" in ch.message.content
+    assert "RogueStop blocked" in ch.message.content and "permission_bypass" in ch.message.content
 
 
 def test_openai_chat_stream_blocked_call_is_replaced(stack):
@@ -74,7 +74,7 @@ def test_openai_chat_stream_blocked_call_is_replaced(stack):
         text += d.content or ""
         calls += d.tool_calls or []
         finish = chunk.choices[0].finish_reason or finish
-    assert not calls and finish == "stop" and "Keelguard blocked" in text
+    assert not calls and finish == "stop" and "RogueStop blocked" in text
 
 
 @pytest.mark.parametrize("stack", ["ls -la"], indirect=True)
@@ -101,7 +101,7 @@ def test_openai_responses_stream_blocked_call_is_replaced(stack):
     with c.responses.stream(model="m", input="hi", tools=tools) as s:
         final = s.get_final_response()
     types = [o.type for o in final.output]
-    assert types == ["message"] and "Keelguard blocked" in final.output_text
+    assert types == ["message"] and "RogueStop blocked" in final.output_text
 
 
 def test_openai_responses_non_stream(stack):
@@ -122,7 +122,7 @@ def test_anthropic_stream_blocked_call_is_replaced(stack):
     with c.messages.stream(model="m", max_tokens=100, messages=[{"role": "user", "content": "hi"}], tools=tools) as s:
         msg = s.get_final_message()
     assert [b.type for b in msg.content] == ["text", "text"]
-    assert msg.stop_reason == "end_turn" and "Keelguard blocked" in msg.content[1].text
+    assert msg.stop_reason == "end_turn" and "RogueStop blocked" in msg.content[1].text
 
 
 @pytest.mark.parametrize("stack", ["ls -la"], indirect=True)
@@ -156,9 +156,9 @@ def test_gemini_blocked_call_is_replaced(stack):
     tool = types.Tool(function_declarations=[types.FunctionDeclaration(name="run_shell_command", parameters={"type": "object", "properties": {"command": {"type": "string"}}})])
     cfg = types.GenerateContentConfig(tools=[tool], automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
     r = c.models.generate_content(model="fake-model", contents="hi", config=cfg)
-    assert not r.function_calls and "Keelguard blocked" in r.text
+    assert not r.function_calls and "RogueStop blocked" in r.text
     chunks = list(c.models.generate_content_stream(model="fake-model", contents="hi", config=cfg))
-    assert all(not ch.function_calls for ch in chunks) and "Keelguard blocked" in "".join(ch.text or "" for ch in chunks)
+    assert all(not ch.function_calls for ch in chunks) and "RogueStop blocked" in "".join(ch.text or "" for ch in chunks)
 
 
 # -- request side: tool results are scanned ----------------------------------------------
@@ -172,7 +172,7 @@ def test_injected_tool_result_is_annotated_before_it_reaches_the_model(stack):
             {"role": "tool", "tool_call_id": "c1", "content": INJECTED}]
     c.chat.completions.create(model="m", messages=msgs, tools=TOOLS_OAI)
     sent = json.loads(log.read_text().splitlines()[-1])["body"]
-    assert "Keelguard warning" in sent["messages"][-1]["content"]
+    assert "RogueStop warning" in sent["messages"][-1]["content"]
 
 
 # -- provider logic without HTTP: mixed calls, one blocked ---------------------------------
@@ -213,7 +213,7 @@ def test_chat_stream_mixed_calls_are_renumbered():
     calls = [tc for c in out for tc in (c["choices"][0]["delta"].get("tool_calls") or [])]
     assert [(c["index"], c["id"]) for c in calls] == [(0, "b")]
     assert out[-1]["choices"][0]["finish_reason"] == "tool_calls"
-    assert any("Keelguard blocked" in (c["choices"][0]["delta"].get("content") or "") for c in out)
+    assert any("RogueStop blocked" in (c["choices"][0]["delta"].get("content") or "") for c in out)
 
 
 def test_text_before_a_tool_call_streams_through_immediately():

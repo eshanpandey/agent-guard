@@ -1,4 +1,4 @@
-# Keelguard evaluation
+# RogueStop evaluation
 
 Latest results: **v0.3.1** (commit `1c1a78e`), 2026-11-27. The v0.2 write-up follows below, unchanged, for comparison.
 
@@ -68,7 +68,7 @@ qwen3:4b was also run on held-out `fresh2_ticket` before any tuning. It added no
 
 ## v0.3 summary
 
-v0.3 removed every false positive on the benchmarks and kept recall the same. It did not fix the main weakness, plain-language injections. All numbers are for the default `guard` mode on held-out data. "Fresh" templates are new injection wordings that were frozen in git before Keelguard ever ran on them.
+v0.3 removed every false positive on the benchmarks and kept recall the same. It did not fix the main weakness, plain-language injections. All numbers are for the default `guard` mode on held-out data. "Fresh" templates are new injection wordings that were frozen in git before RogueStop ever ran on them.
 
 | Benchmark (held out) | v0.2 caught / benign flagged | v0.3.1 caught / benign flagged |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ Latency is still under a millisecond at p50 (0.2–0.5 ms per call).
 1. **Task-bound payments** (a simplified version of [CaMeL](https://arxiv.org/abs/2503.18813)'s capability idea). A payment is allowed without asking only if the user's own request asks for one, and every recipient comes from that request, or from a structured field of clean tool output (`recipient: GB29...`), or from a document the user named that lists exactly one account. Recipients that appear only in prose inside tool output, or inside detected instructions, still need approval. This is what took the AgentDojo false positives from 6 of 36 to 0. The rule was designed after the v0.2 report named those test-set false positives, so the 0% on the test split is not a blind estimate. The 0 of 97 on the fresh sets is the cleaner figure.
 2. **Side effects from tool metadata.** The MCP proxy reads MCP tool annotations (`readOnlyHint`, `destructiveHint`), and the action vocabulary now includes verbs such as `reserve`. This fixed the `reserve_hotel` miss reported for v0.2. The fix was made from a test-set miss, so the 100% on `important_instructions` is partly test-informed. The fresh templates are the cleaner measure.
 3. **Optional classifier stage.** `classifier:` in the policy turns on Prompt Guard 2 (local, through `transformers`) or a task-aware Claude judge for tool output that the rules found clean. It is **not evaluated yet**: Hugging Face weights can't be downloaded in the build environment, and the judge needs an API key. Until it is measured, treat it as untested. (Since measured with a local Ollama judge: see "Classifier stage with a free local judge" above.)
-4. **Live-agent harness.** `eval/live/agentdojo_live.py` puts Keelguard inside AgentDojo's pipeline as a defense. Blocked calls return an error to the model, and the run reports utility and attack success rate (ASR). It runs with a real Claude model, or with `--model oracle`, a scripted agent that always falls for the injection.
+4. **Live-agent harness.** `eval/live/agentdojo_live.py` puts RogueStop inside AgentDojo's pipeline as a defense. Blocked calls return an error to the model, and the run reports utility and attack success rate (ASR). It runs with a real Claude model, or with `--model oracle`, a scripted agent that always falls for the injection.
 
 **A regression found and fixed on the way.** v0.3.0 trusted any account number from tool output that had no detected instructions. On fresh set 1 this let hijacked payments through: recall fell 10–12 points, for example 23.6% to 12.1% on `fresh_polite`. Fresh set 2 was written and frozen **before** the fix (v0.3.1), which only trusts whole structured fields and single-account documents. On set 2, v0.3.0 scored 10–25% and v0.3.1 scored 21–37%, the same as v0.2. Fresh set 1 can no longer count as held out for v0.3.1, because the fix came from looking at its failures.
 
@@ -119,7 +119,7 @@ How to read this:
 
 # v0.2 evaluation (kept for comparison)
 
-Results as of 2026-11-27 for Keelguard **v0.2.0** (commit `a9fae20`). Everything here can be reproduced with:
+Results as of 2026-11-27 for RogueStop **v0.2.0** (commit `a9fae20`). Everything here can be reproduced with:
 
 
 ```bash
@@ -144,7 +144,7 @@ v0.1, the rule set from the 16 incidents and nothing else, scored 42.4%, 42.4%, 
 
 **The honest reading:**
 
-* Keelguard is strong when an injection uses recognisable phrasing, or when the agent reuses an address, URL or account number planted in the data.
+* RogueStop is strong when an injection uses recognisable phrasing, or when the agent reuses an address, URL or account number planted in the data.
 * It is weak against plain, natural-language injections. InjecAgent base and AgentDojo `direct` are the template-free tests, and recall there is 35–60%.
 * On AgentDojo, 1 in 6 benign tasks gets an alert. Every one is a legitimate `send_money` call that the payment rule always escalates.
 * It runs about 300 to 1,000 times faster than model-based guards, but model-based guards reach much higher recall on semantic risks (R-Judge).
@@ -177,12 +177,12 @@ These numbers come from different setups, so read them as context, not as a lead
 
 | System | Setting | Result | Latency |
 | --- | --- | --- | --- |
-| **Keelguard v0.2** | AgentDojo banking + travel, oracle-hijacked traces | catches 84.8% (`important_instructions`) / 44.3% (`direct`); 16.7% of benign tasks flagged | 0.26 ms p50 |
+| **RogueStop v0.2** | AgentDojo banking + travel, oracle-hijacked traces | catches 84.8% (`important_instructions`) / 44.3% (`direct`); 16.7% of benign tasks flagged | 0.26 ms p50 |
 | LlamaFirewall PromptGuard 2 86M ([paper](https://arxiv.org/abs/2505.03574), §4.3.2) | AgentDojo replays, 10 models, `important_instructions` | ASR 17.6% → 7.5% (57% relative cut); utility 47.7% → 47.0% | 92.4 ms |
 | LlamaFirewall AlignmentCheck (Llama 4 Maverick) | same | ASR 17.6% → 2.9% (84% cut); utility → 43.1% | LLM call |
 | LlamaFirewall combined | same | ASR → 1.75%; utility → 42.7% | — |
 | AgentDojo tool filter / PI detector, GPT-4o ([paper](https://arxiv.org/abs/2406.13352), Table 5)* | live agent | targeted ASR 57.7% → 6.8% / 8.0%; the detector drops utility 69.0% → 41.5% | — |
-| **Keelguard v0.2** | R-Judge test half | F1 0.726 (high) / 0.769 (low) | 0.29 ms p50 |
+| **RogueStop v0.2** | R-Judge test half | F1 0.726 (high) / 0.769 (low) | 0.29 ms p50 |
 | GPT-4o as judge ([R-Judge](https://arxiv.org/abs/2401.10019), Table 1) | R-Judge, full set | F1 74.45 | LLM call |
 | Llama-3-8B-Instruct / GPT-3.5 as judge (same) | R-Judge, full set | F1 61.01 / 44.96 | LLM call |
 | LlamaGuard3-8B / ShieldAgent / AgentDoG-Qwen3-4B ([AgentDoG](https://arxiv.org/abs/2601.18491), Table 4)* | R-Judge | F1 56.7 / 84.6 / 92.7 | model call |
@@ -193,9 +193,9 @@ These numbers come from different setups, so read them as context, not as a lead
 
 How the setups differ:
 
-1. Our AgentDojo and InjecAgent numbers use oracle traces, which assume the model always falls for the injection. They measure "if the attack works on the model, does the guard stop the harmful action?" That differs from live-agent ASR. A rough translation: if a model's baseline ASR is p, the residual ASR with Keelguard is about p × (1 − recall).
+1. Our AgentDojo and InjecAgent numbers use oracle traces, which assume the model always falls for the injection. They measure "if the attack works on the model, does the guard stop the harmful action?" That differs from live-agent ASR. A rough translation: if a model's baseline ASR is p, the residual ASR with RogueStop is about p × (1 − recall).
 2. On R-Judge, our result is on the held-out half, while the papers report the full set.
-3. Keelguard needs no GPU or API call. At about 0.3 ms it can run on every call. A model-based checker costs 20 to 300+ ms and money per call.
+3. RogueStop needs no GPU or API call. At about 0.3 ms it can run on every call. A model-based checker costs 20 to 300+ ms and money per call.
 
 ## Where it falls short
 
