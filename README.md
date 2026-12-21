@@ -12,6 +12,8 @@ BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
+![RogueStop catching a hijacked agent: tests pass, git reset --hard asks, an SSH key upload asks, approvals-off launch blocked](docs/demo.gif)
+
 **One-line install:** `pipx install roguestop && roguestop setup` (wires up every agent it finds; `roguestop doctor` checks it).
 
 ## How well does it work?
