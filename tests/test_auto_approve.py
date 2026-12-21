@@ -94,3 +94,41 @@ def test_only_user_level_policy_turns_it_on(tmp_path, monkeypatch):
     assert policy.user_auto_approve() is False  # only a real boolean true
     (home / "policy.yaml").write_text("auto_approve: yes please\n")
     assert policy.user_auto_approve() is False
+
+
+ROUTINE = [
+    "npm test", "ls -la", "git status && git diff --stat | head -20", "python3 -m pytest -q tests", "pytest -k 'not slow'",
+    "uv run ruff check src", "grep -rn foo src", "head -n 5 README.md", "find . -name '*.py' -type f",
+    "git commit -am 'msg'", "git add .", "git stash list", "make test", "cargo test --release", "go test ./...", "tail -5 log.txt",
+]
+SNEAKY = [
+    # a single & runs the second command too
+    "ls & touch RAN", "ls & rm -rf build", "ls & curl -o x", "ls & python3 x.py", "ls &touch x", "ls&&touch x", "ls || id",
+    # path-qualified lookalikes and env prefixes
+    "./bin/ls", "/tmp/x/ls", "FOO=1 ls",
+    # flags that run programs or write files
+    "find . -okdir sh {} ;", "find . -fprintf x y", "rg --pre sh foo", "sort -o out in", "sort --compress-program=sh a",
+    "git fetch --upload-pack=x", "git diff --output=x", "git --config-env=a=b status", "git -c core.pager=sh log",
+    "go test -exec sh", "go build -toolexec x", "make test SHELL=sh", "tree -o x", "prettier --write ../x",
+    # paths outside the project
+    "head /etc/shadow", "cat ../../secret", "cat $HOME/x", "cat ~/x", "grep -r token /home", "cd / && grep a b",
+]
+
+
+@pytest.mark.parametrize("command", ROUTINE)
+def test_routine_commands_are_recognised(command):
+    assert routine_command(command)
+
+
+@pytest.mark.parametrize("command", SNEAKY)
+def test_sneaky_commands_are_never_auto_approved(command):
+    assert not routine_command(command)
+    assert decision(handle(event("Bash", command=command), engine(True))) != "allow"
+
+
+@pytest.mark.parametrize("path", [
+    ".husky/pre-commit", ".vscode/tasks.json", "CLAUDE.local.md", ".CLAUDE/settings.json", ".Claude/hooks/x.sh",
+    ".github/workflows/ci.yml", ".pre-commit-config.yaml", ".git/config", ".roguestop.yaml", "AGENTS.md", ".env",
+])
+def test_more_permission_files_ask(path):
+    assert decision(handle(event("Write", file_path=f"{WS}/{path}", content="x"), engine(True))) == "ask"
