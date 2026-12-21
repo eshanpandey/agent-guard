@@ -111,10 +111,12 @@ Policies work the same as below: put a `.roguestop.yaml` in the project. Without
 ## Quick start (Python package)
 
 ```bash
-pip install roguestop      # Python 3.10+; or `pip install -e .` from a clone
-roguestop replay           # run the 16-incident benchmark
-roguestop check Bash -c "cat ~/.aws/credentials"
+pipx install roguestop     # or: uv tool install roguestop   (Python 3.10+)
+roguestop setup            # hooks every coding agent found on this machine
+roguestop doctor           # proves it works: blocks a dangerous test call
 ```
+
+Install it as a tool (pipx or uv), not with a one-off `uvx` run: agents call `roguestop` by name, so it must stay on your PATH. `roguestop doctor` checks that first. To try it without any agent: `roguestop replay` runs the 16-incident benchmark and `roguestop check Bash -c "cat ~/.aws/credentials"` tests one call.
 
 ### Works with
 
@@ -136,7 +138,8 @@ The CLI end-to-end tests drive each real agent with a scripted fake model that a
 
 ```bash
 cd your-project
-roguestop install claude-code      # or: codex, gemini, copilot, cursor. Add --user for every project
+roguestop setup                    # every agent found, for all your projects
+roguestop install claude-code      # or one agent: codex, gemini, copilot, cursor. Add --user for every project
 ```
 
 This adds the agent's own before-tool, after-tool and prompt hooks. Blocked calls are refused with the reason shown to the agent. Where the agent's hooks can ask a human (Claude Code, Copilot CLI, Cursor's shell hook), high-risk calls bring up its normal approval prompt; where they can't (Codex, Gemini CLI), high-risk calls are refused with a note telling the agent to check with the user. Tool output with injected instructions gets a warning added to the agent's context.
