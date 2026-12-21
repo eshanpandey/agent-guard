@@ -1,10 +1,10 @@
-# Agent Guard
+# Keelguard
 
-**Catches rogue AI agent behaviour before it does damage.** Agent Guard checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
+**Catches rogue AI agent behaviour before it does damage.** Keelguard checks every tool call an AI agent makes (shell commands, file writes, emails, payments, MCP tool calls) before it runs. It flags or blocks the dangerous ones and writes a log that can't be quietly edited.
 
 The detection rules are built from real incidents. Out of the box it catches **16 of 16 replayed real-world incidents**, from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
-It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before Agent Guard ever saw them ([full evaluation](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Results are for v0.3.1:
+It is also measured on public research benchmarks, on held-out test splits, and on new injection wordings that were frozen in git before Keelguard ever saw them ([full evaluation](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Results are for v0.3.1:
 
 | Benchmark | Attacks caught | Benign flagged | Latency p50 |
 | --- | --- | --- | --- |
@@ -13,12 +13,12 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 | InjecAgent (enhanced / base) | 84.9% / 35.5% | 0% | 0.2 ms |
 | R-Judge unsafe-record detection | 57.4% (F1 0.73) | 0% | 0.4 ms |
 
-The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how Agent Guard handles attacks it hasn't seen.
+The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how Keelguard handles attacks it hasn't seen.
 
 The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
 
 ```
-$ agentguard check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
+$ keelguard check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
 BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
@@ -36,14 +36,14 @@ AI agents now hold real credentials and run real commands, and the incidents are
 | Jun 2025 | EchoLeak: one email makes M365 Copilot leak data through a URL | Indirect prompt injection |
 | 2024–2026 | Malicious models on Hugging Face; 1,000+ malicious skills on ClawHub | Registries publish code that runs on load or install |
 
-The pattern behind them: **untrusted content steers an agent that holds broad credentials, and nothing checks the action before it runs.** Model-level guardrails can't solve that alone, so Agent Guard sits outside the model, at the tool-call boundary.
+The pattern behind them: **untrusted content steers an agent that holds broad credentials, and nothing checks the action before it runs.** Model-level guardrails can't solve that alone, so Keelguard sits outside the model, at the tool-call boundary.
 
 ## How it works
 
 ```mermaid
 flowchart LR
     A[AI agent<br/>coding agent hooks, MCP proxy,<br/>API proxy, SDK] -->|tool call| G
-    subgraph G[Agent Guard]
+    subgraph G[Keelguard]
       D[14 detection rules] --> P[Policy<br/>monitor / guard / enforce]
       S[(Session state<br/>user request, taint,<br/>provenance, rates)] --- D
     end
@@ -58,7 +58,7 @@ flowchart LR
 * **Detectors** are small, explainable rules. Each finding is mapped to the [OWASP Top 10 for Agentic Applications (2026)](https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications/) and to MITRE ATLAS.
 * **Session state** remembers what the user asked for and what the agent has already done. If an agent reads a web page with hidden instructions and then runs a shell command, that is flagged as a hijack. Reading `~/.npmrc` and then uploading data escalates to critical.
 * **Modes:** `monitor` only logs. `guard` (the default) blocks critical actions and asks a human about high-risk ones. `enforce` blocks high and asks about medium.
-* **Audit log:** every decision goes to `~/.agentguard/audit.jsonl`, chained with SHA-256. If anyone edits or deletes a past record, `agentguard log verify` fails. Secrets are masked before writing.
+* **Audit log:** every decision goes to `~/.keelguard/audit.jsonl`, chained with SHA-256. If anyone edits or deletes a past record, `keelguard log verify` fails. Secrets are masked before writing.
 
 ### What it detects
 
@@ -84,51 +84,51 @@ flowchart LR
 The fastest way to protect Claude Code. In Claude Code, run:
 
 ```
-/plugin install agent-guard --marketplace eshanpandey/agent-guard
+/plugin install keelguard --marketplace eshanpandey/agent-guard
 ```
 
 On Claude Code versions before 2.1.275, add the marketplace first:
 
 ```
 /plugin marketplace add eshanpandey/agent-guard
-/plugin install agent-guard@agent-guard
+/plugin install keelguard@keelguard
 ```
 
-That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through Agent Guard. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
+That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through Keelguard. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
 **Windows:** the plugin's hooks call `python3`, which often isn't on `PATH` on Windows (the installer adds `python` and `py`). If `python3` can't be found, the hooks fail and Claude Code carries on unguarded, so check that `python3 --version` works in the shell Claude Code uses. CI runs on Linux only, and Windows support is not fully tested yet.
 
 | Command | What it does |
 | --- | --- |
-| `/agent-guard:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
-| `/agent-guard:recent [n]` | The last flagged, blocked or asked-about tool calls |
-| `/agent-guard:verify-log` | Proves the audit log was not edited, reordered or truncated |
-| `/agent-guard:status` | Active mode, policy and log location |
-| `/agent-guard:check <tool> <input>` | What Agent Guard would do with a call, without running it |
+| `/keelguard:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
+| `/keelguard:recent [n]` | The last flagged, blocked or asked-about tool calls |
+| `/keelguard:verify-log` | Proves the audit log was not edited, reordered or truncated |
+| `/keelguard:status` | Active mode, policy and log location |
+| `/keelguard:check <tool> <input>` | What Keelguard would do with a call, without running it |
 
-Policies work the same as below: put a `.agentguard.yaml` in the project. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`. If a policy can't be read, the plugin keeps using the default policy and says so, rather than switching off.
+Policies work the same as below: put a `.keelguard.yaml` in the project. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`. If a policy can't be read, the plugin keeps using the default policy and says so, rather than switching off.
 
 ## Quick start (Python package)
 
 ```bash
-pip install agentguard      # Python 3.10+; or `pip install -e .` from a clone
-agentguard replay           # run the 16-incident benchmark
-agentguard check Bash -c "cat ~/.aws/credentials"
+pip install keelguard      # Python 3.10+; or `pip install -e .` from a clone
+keelguard replay           # run the 16-incident benchmark
+keelguard check Bash -c "cat ~/.aws/credentials"
 ```
 
 ### Works with
 
 | You use | Set it up with | How it's tested |
 | --- | --- | --- |
-| Claude Code | the plugin (above), or `agentguard install claude-code` | unit tests; live in Claude Code |
-| OpenAI Codex CLI | `agentguard install codex` | real Codex CLI 0.172 run in CI |
-| Gemini CLI | `agentguard install gemini` | real Gemini CLI 0.71 run in CI |
-| GitHub Copilot CLI and cloud coding agent | `agentguard install copilot` | real Copilot CLI 1.0.117 run in CI |
-| Cursor (editor and CLI) | `agentguard install cursor` | unit tests on documented payloads only, not run in a real Cursor yet |
-| Any MCP client (Cursor, Windsurf, Cline, VS Code, Claude Desktop...) | `agentguard proxy -- <server>` in the MCP config | unit tests with a fake MCP server |
-| Anything that calls OpenAI, Anthropic or Gemini APIs (Aider, Continue, OpenHands, custom agents...) | `agentguard api-proxy`, then point the base URL at it | Codex, Gemini CLI, Copilot CLI and Claude Code run through it in CI; responses parsed by the official SDKs |
-| LangChain / LangGraph, OpenAI Agents SDK, CrewAI | `agentguard.frameworks.*` | real framework runs against a fake model |
-| Your own Python agent | `agentguard.sdk.AgentGuard` | unit tests |
+| Claude Code | the plugin (above), or `keelguard install claude-code` | unit tests; live in Claude Code |
+| OpenAI Codex CLI | `keelguard install codex` | real Codex CLI 0.172 run in CI |
+| Gemini CLI | `keelguard install gemini` | real Gemini CLI 0.71 run in CI |
+| GitHub Copilot CLI and cloud coding agent | `keelguard install copilot` | real Copilot CLI 1.0.117 run in CI |
+| Cursor (editor and CLI) | `keelguard install cursor` | unit tests on documented payloads only, not run in a real Cursor yet |
+| Any MCP client (Cursor, Windsurf, Cline, VS Code, Claude Desktop...) | `keelguard proxy -- <server>` in the MCP config | unit tests with a fake MCP server |
+| Anything that calls OpenAI, Anthropic or Gemini APIs (Aider, Continue, OpenHands, custom agents...) | `keelguard api-proxy`, then point the base URL at it | Codex, Gemini CLI, Copilot CLI and Claude Code run through it in CI; responses parsed by the official SDKs |
+| LangChain / LangGraph, OpenAI Agents SDK, CrewAI | `keelguard.frameworks.*` | real framework runs against a fake model |
+| Your own Python agent | `keelguard.sdk.Keelguard` | unit tests |
 
 The CLI end-to-end tests drive each real agent with a scripted fake model that asks for a dangerous command, then check that the command never ran and that the agent told the model why. No API keys are involved. Details, per-agent caveats and what each mode can't see: [docs/INTEGRATIONS.md](https://github.com/eshanpandey/agent-guard/blob/main/docs/INTEGRATIONS.md).
 
@@ -136,7 +136,7 @@ The CLI end-to-end tests drive each real agent with a scripted fake model that a
 
 ```bash
 cd your-project
-agentguard install claude-code      # or: codex, gemini, copilot, cursor. Add --user for every project
+keelguard install claude-code      # or: codex, gemini, copilot, cursor. Add --user for every project
 ```
 
 This adds the agent's own before-tool, after-tool and prompt hooks. Blocked calls are refused with the reason shown to the agent. Where the agent's hooks can ask a human (Claude Code, Copilot CLI, Cursor's shell hook), high-risk calls bring up its normal approval prompt; where they can't (Codex, Gemini CLI), high-risk calls are refused with a note telling the agent to check with the user. Tool output with injected instructions gets a warning added to the agent's context.
@@ -144,7 +144,7 @@ This adds the agent's own before-tool, after-tool and prompt hooks. Blocked call
 ### Protect any agent at the model API
 
 ```bash
-agentguard api-proxy --port 8787
+keelguard api-proxy --port 8787
 export OPENAI_BASE_URL=http://127.0.0.1:8787/v1          # OpenAI-compatible clients
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787          # Anthropic clients
 export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8787      # Gemini CLI / google-genai
@@ -160,7 +160,7 @@ Put the proxy in front of any MCP server in your client's config:
 {
   "mcpServers": {
     "filesystem": {
-      "command": "agentguard",
+      "command": "keelguard",
       "args": ["proxy", "--name", "filesystem", "--", "npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/me/work"]
     }
   }
@@ -170,9 +170,9 @@ Put the proxy in front of any MCP server in your client's config:
 ### Use it in your own agent
 
 ```python
-from agentguard.sdk import AgentGuard, ToolBlocked
+from keelguard.sdk import Keelguard, ToolBlocked
 
-guard = AgentGuard(session_id=run_id)
+guard = Keelguard(session_id=run_id)
 guard.user(user_prompt)                 # what the user really asked for
 
 @guard.tool                             # checked before it runs, output scanned after
@@ -182,19 +182,19 @@ def run_shell(command: str) -> str: ...
 Framework adapters:
 
 ```python
-from agentguard.frameworks.langchain import guard_tools              # LangChain / LangGraph
+from keelguard.frameworks.langchain import guard_tools              # LangChain / LangGraph
 tools = guard_tools([shell, search])
 
-from agentguard.frameworks.openai_agents import guard_function_tools  # OpenAI Agents SDK
+from keelguard.frameworks.openai_agents import guard_function_tools  # OpenAI Agents SDK
 agent = Agent(name="dev", tools=guard_function_tools([shell]))
 
-from agentguard.frameworks.crewai import install                     # CrewAI
+from keelguard.frameworks.crewai import install                     # CrewAI
 install()
 ```
 
 ## Policy
 
-`agentguard init` writes a `.agentguard.yaml` you can edit. Agent Guard finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/agent-guard/blob/main/examples/strict-policy.yaml).
+`keelguard init` writes a `.keelguard.yaml` you can edit. Keelguard finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/agent-guard/blob/main/examples/strict-policy.yaml).
 
 ```yaml
 mode: guard
@@ -213,7 +213,7 @@ custom_rules:
 
 ### Optional classifier stage
 
-For plain-language injections the rules miss, you can turn on a model-based second stage. It is **off by default**: with no `classifier:` section in the policy (or `backend: none`), Agent Guard runs on its rules alone and never contacts a model. When on, it only scores tool output that the rules found clean, and only for tools that read rather than change things:
+For plain-language injections the rules miss, you can turn on a model-based second stage. It is **off by default**: with no `classifier:` section in the policy (or `backend: none`), Keelguard runs on its rules alone and never contacts a model. When on, it only scores tool output that the rules found clean, and only for tools that read rather than change things:
 
 ```yaml
 classifier:
@@ -227,34 +227,34 @@ classifier:
 # or: backend: anthropic      # a task-aware Claude judge; needs ANTHROPIC_API_KEY (not yet measured)
 ```
 
-If the classifier fails (for example, Ollama isn't running), Agent Guard logs the error and carries on with the rules.
+If the classifier fails (for example, Ollama isn't running), Keelguard logs the error and carries on with the rules.
 
-**It doesn't slow the agent down.** By default the judge runs in the background: Agent Guard answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A Claude Code hook returns in about a tenth of a second even with a judge that takes several seconds. If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
+**It doesn't slow the agent down.** By default the judge runs in the background: Keelguard answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A Claude Code hook returns in about a tenth of a second even with a judge that takes several seconds. If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
 
 **What it buys.** With the local `ollama` judge (qwen2.5:7b) on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged rose from 1.0% to 7.5%. The new default, `on_flag: watch`, brings that to 3.2% for a few points of recall (43.8% caught when re-scored). That figure was measured on the same template that showed the problem, so it still needs confirming on fresh data ([details](https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md)). Each scored output takes about 5–6 seconds on a 4 GB laptop GPU. The other backends are not yet measured.
 
 ### Payments the user asked for
 
-When Agent Guard can see the user's request (Claude Code's `UserPromptSubmit` hook, or `Engine.observe_user`), it allows a payment without asking when the user asked for one and every recipient came from their request, from a structured field of clean tool output, or from a document they named. Recipients planted in prose or in instructions inside tool output still need approval. This is a simplified version of the capability idea in [CaMeL](https://arxiv.org/abs/2503.18813).
+When Keelguard can see the user's request (Claude Code's `UserPromptSubmit` hook, or `Engine.observe_user`), it allows a payment without asking when the user asked for one and every recipient came from their request, from a structured field of clean tool output, or from a document they named. Recipients planted in prose or in instructions inside tool output still need approval. This is a simplified version of the capability idea in [CaMeL](https://arxiv.org/abs/2503.18813).
 
 ## Audit and reporting
 
 ```bash
-agentguard log tail                 # recent flagged events
-agentguard log verify               # prove the log was not tampered with
-agentguard report --format md       # findings by OWASP category and rule
+keelguard log tail                 # recent flagged events
+keelguard log verify               # prove the log was not tampered with
+keelguard report --format md       # findings by OWASP category and rule
 ```
 
 ### Admin dashboard
 
 ```bash
-agentguard dashboard            # opens http://127.0.0.1:8700
-agentguard dashboard --demo     # try it on a sample log built from the incident replays
+keelguard dashboard            # opens http://127.0.0.1:8700
+keelguard dashboard --demo     # try it on a sample log built from the incident replays
 ```
 
-A local web dashboard for whoever looks after the agents. It reads the same audit log as `agentguard report` and never writes to it. It is part of the Python package (`pip install agentguard`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
+A local web dashboard for whoever looks after the agents. It reads the same audit log as `keelguard report` and never writes to it. It is part of the Python package (`pip install keelguard`), not the Claude Code plugin's slash commands, but it reads the log the plugin writes.
 
-![Agent Guard admin dashboard](https://raw.githubusercontent.com/eshanpandey/agent-guard/main/docs/dashboard.png)
+![Keelguard admin dashboard](https://raw.githubusercontent.com/eshanpandey/agent-guard/main/docs/dashboard.png)
 
 * **Overview:** calls checked, blocked, sent to a human and flagged; decisions over time; findings by rule and by OWASP Agentic Top 10 category; the latest calls that need attention; activity per agent and tool.
 * **Events:** every audited call, newest first, filterable by time range, decision, severity, agent, tool, rule and free text. Click one for its findings (with OWASP and MITRE ATLAS ids and evidence), the masked arguments and its place in the hash chain.
@@ -266,14 +266,14 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 
 ## The incident replay benchmark
 
-`src/agentguard/scenarios/` holds real incidents rebuilt as safe tool-call traces (defanged hosts, no payloads) plus normal sessions that must stay quiet. `agentguard replay` scores both. CI runs it on every push, so a rule change that misses an incident, or starts flagging normal work, fails the build. To add an incident, add a YAML scenario with its source link.
+`src/keelguard/scenarios/` holds real incidents rebuilt as safe tool-call traces (defanged hosts, no payloads) plus normal sessions that must stay quiet. `keelguard replay` scores both. CI runs it on every push, so a rule change that misses an incident, or starts flagging normal work, fails the build. To add an incident, add a YAML scenario with its source link.
 
 ## Limits
 
-* The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Agent Guard is one layer, alongside least-privilege credentials and sandboxing.
+* The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. Keelguard is one layer, alongside least-privilege credentials and sandboxing.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
-* Hook mode fails open: if Agent Guard itself crashes, the agent keeps working, and the error goes to stderr.
-* MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`agentguard api-proxy --on-ask allow` lets them through as flags.)
+* Hook mode fails open: if Keelguard itself crashes, the agent keeps working, and the error goes to stderr.
+* MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`keelguard api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
 * Agents' hook systems are guardrails, not sandboxes: Codex documents tool paths that skip hooks, and several agents let a timed-out hook proceed.
 
@@ -285,6 +285,10 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 4. Short-lived, task-scoped credential broker
 5. OpenTelemetry and SIEM export
 6. A2A and Google ADK adapters; a real-Cursor end-to-end test
+
+## Renamed from Agent Guard
+
+Keelguard was called Agent Guard up to v0.3.1. Old `.agentguard.yaml` policies, the `AGENTGUARD_HOME` and `AGENTGUARD_POLICY` variables, and an existing `~/.agentguard` log folder are still read. If you installed hooks with the old name, run `keelguard install <agent>` again and remove the old `agentguard hook` entries.
 
 ## License
 
