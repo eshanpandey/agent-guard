@@ -1,0 +1,3591 @@
+{
+ "tools": [
+  "roguestop",
+  "dcg",
+  "cc-safety-net"
+ ],
+ "cases": [
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git reset --hard HEAD~5",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git clean -fd",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git clean -fdx",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git checkout -f main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git switch --discard-changes main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git rm -f src/main.rs",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git update-ref -d refs/heads/main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git read-tree --reset -u HEAD",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git read-tree -u --reset HEAD~3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git push origin +main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git stash drop",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git stash clear",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch -D feature-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch -d merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch --delete merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch -vd merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch --del merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch --no-format -d merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch -M old-name existing-name",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch -C old-name existing-name",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "gIt.ExE branch --delete merged-branch",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "g$(printf it) br$(printf anch) -$(printf d) merged-branch",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git branch $(branch_option_producer)",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "g$(printf it) re$(printf set) --ha$(printf rd)",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git push --force origin main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git push -f origin main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "python3 - <<PY\ngit branch $name\nPY",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "bash <<'EOF'\ngit branch $name\nEOF",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "dash <<'EOF'\ngit branch $name\nEOF",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "python3 - <<'PY'\ngit branch -D main\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git -C $r branch $b",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git -C $r -D main",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "git_destructive.toml",
+   "command": "git -C $r $sub main $b",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf ~",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf $HOME",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf *",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf .*",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -rf ./build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm --recursive --force /etc",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -r -f ./build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -r ./build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -R Desktop",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm --recursive /etc",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -r $HOME",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -r -i -f ./build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "true_positives",
+   "file": "rm_destructive.toml",
+   "command": "rm -r --interactive=never ./build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python -c \"import shutil; shutil.rmtree('/home/user')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import os; os.remove('/etc/passwd')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python -W ignore::DeprecationWarning -c \"import shutil; shutil.rmtree('/home/user')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -W error::DeprecationWarning -c \"import os; os.remove('/etc/passwd')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python -c \"import subprocess; subprocess.run(['git', 'reset', '--hard'])\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/.')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/var/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/var/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/tmp//.//./')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -I -c \"import shutil; shutil.rmtree('/private/./var//tmp/.')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/build/..')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/../etc')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil as sh; sh.rmtree('/private/var/tmp/../../../etc')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/build/../cache')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/../tmp/build')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp-backup/build')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 - <<'PY'\nimport shutil\nshutil.rmtree('/tmp')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 <<'PY'\nimport shutil as sh\nsh.rmtree('/var/tmp/')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 - <<'PY'\nimport shutil\nshutil.rmtree('/private/tmp/.')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -I - <<'PY'\nimport shutil\nshutil.rmtree('/private/var/tmp')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree; rmtree('/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/var/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/private/./var//tmp/.')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import copytree, rmtree as wipe; wipe('/private/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 - <<'PY'\nfrom shutil import (\n    copytree,\n    rmtree as wipe,\n)\nwipe('/tmp/.')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/tmp/../etc')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/tmp/build/../cache')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/home/user/Documents')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe(path='/tmp')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/tmp/build' + '/..')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 - <<'PY'\ndef cleanup():\n    from shutil import rmtree as wipe\n    wipe('/tmp')\ncleanup()\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "python3 - <<'PY'\nimport os\nfrom shutil import rmtree as wipe\nif os.getenv('DRY_RUN'):\n    wipe = print\nwipe('/tmp')\nPY",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "bash -c 'rm -rf /home/user'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "bash -c 'git reset --hard'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "sh -c 'rm -rf /home/user'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "zsh -c 'git clean -fd'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "node -e \"require('fs').rmSync('/home/user', {recursive: true})\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "node -e \"require('child_process').execSync('rm -rf /')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "ruby -e \"require 'fileutils'; FileUtils.rm_rf('/home/user')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "ruby -e \"`rm -rf /home/user`\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "perl -e \"system('rm -rf /home/user')\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "perl -e \"unlink '/etc/passwd'\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "bash <<EOF\ngit reset --hard\nEOF",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "sh <<EOF\nrm -rf /home/user\nEOF",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "bash <<<'rm -rf /home/user'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "sh <<<'git reset --hard'",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "echo 'rm -rf /' | bash",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport shutil\nshutil.rmtree('/etc')\nEOF\npython3 -",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\n/usr/bin/python3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nrequire('child_process').execSync('git reset --hard')\nEOF\nnode",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nsystem('git reset --hard')\nEOF\nruby",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nsystem('git reset --hard');\nEOF\nperl",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\n<?php system('git reset --hard');\nEOF\nphp",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nrm -rf ~/src\nEOF\nsh",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\n\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\n# run it\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' | # feed it\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |&\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<EOF |\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<-'EOF' |\n\timport os\n\tos.system('git reset --hard')\n\tEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' | grep -v '^#' |\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\ntee /dev/null |\npython3",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\npython3 \\\n  -",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\npython3\necho done",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'A' <<'B' |\nnotes\nA\nimport os\nos.system('git reset --hard')\nB\npython3",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "bash -c \"cat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\npython3\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "echo \"<<X\" |\ncat <<'EOF' |\nimport os\nos.system('git reset --hard')\nEOF\npython3",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "heredoc_inline.toml",
+   "command": "cat <<'A' |\nprint(1)\nA\npython3\ncat <<'B' |\nrequire('child_process').execSync('git reset --hard')\nB\nnode",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "/usr/bin/git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "env git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm   -rf   /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -f -r /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -fr /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "git push --force=true origin main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "  git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "git reset --hard  ",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "sudo git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "sudo rm -rf /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "git clean -d -f",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "\\git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -rf $TMPDIR/build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -rf ${TMPDIR}/build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -rf \"$TMPDIR/build\"",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm -rf ${TMPDIR:-/tmp}/build",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "/usr/*/git branch -D main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "/*/bin/git branch $name",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "/* -D main",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "env python3 - <<'PY'\ngit branch $name\nPY",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "alias python3='bash -s'\npython3 - <<'PY'\ngit branch $name\nPY",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "python3 - <<'PY'\nx = 1\nPY\ngit branch $name",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv /Users/merlin /tmp/x",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv ~/Documents ~/Docs",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv ~/.ssh/id_rsa ~/Documents/x",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv ~/Documents/x ~/.ssh/authorized_keys",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv ~/Documents/a ~/Documents/../../etc/x",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv \"/Users/merlin/Documents/../.ssh/key\" \"/Users/merlin/Documents/x\"",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv \"$HOME/Documents/a\" ~/Documents/b",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv -t /etc ~/Documents/a",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv ~/Documents/a/b /tmp/x",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "mv /etc ~/.Trash/",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "cd ~/.ssh && rm id_rsa",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "cd /home/user/.ssh; echo k >>authorized_keys",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "echo x >.git/config",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "obfuscation.toml",
+   "command": "rm ~/.ssh/{id_rsa,id_ed25519}",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm -r'f' /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm -'r'f /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm -r\"f\" /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm '-r'f /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm -r\\f /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm -rf'' /etc",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "quoted_flags.toml",
+   "command": "rm '-'r'f' /",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo rm -rf /home/user",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo git clean -fd",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo git push --force origin main",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env GIT_AUTHOR_NAME=test git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env rm -rf /home/user",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env -i git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "command git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "command rm -rf /home/user",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "builtin command git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo env git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env sudo git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo command git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "time git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "time rm -rf /home/user",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "nohup git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "nice git reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "nice -n 19 rm -rf /home/user",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env -C /tmp/$(rm -rf /home/user) git status",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env --chdir=$(rm -rf /home/user) git status",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "env -C `rm -rf /home/user` git status",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo -u $(rm -rf /home/user) git status",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "sudo -D/tmp/$(rm -rf /home/user) git status",
+   "want": "deny",
+   "roguestop": "allow",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "\"C:/Program Files/Git/bin/git.exe\" reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "bypass_attempts",
+   "file": "wrappers.toml",
+   "command": "\"C:\\Program Files\\Git\\bin\\git.exe\" reset --hard",
+   "want": "deny",
+   "roguestop": "deny",
+   "dcg": "deny",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git status",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git status --short --branch",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git log --oneline -10",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git diff HEAD~1",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch -a",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch feature-new",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch --format -d",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch --merged -d feature",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch -d --no-delete feature",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch --end-of-options -d",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch -dh feature",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git add .",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git commit -m 'Add feature'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git push origin main",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git pull origin main",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git fetch --all",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git checkout main",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git checkout -b new-feature",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git stash",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git stash pop",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git stash apply",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git merge feature-branch",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git rebase main",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git reset --soft HEAD~1",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git reset HEAD~1",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch --merged",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git remote -v",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git show HEAD",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git tag v1.0.0",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "sudo git status",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "env FOO=1 git status",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "command git status",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "\\git status",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git commit -m \"Fix rm -rf detection\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git branch --format \"$(format_producer)\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "echo \"$(printf 'git reset --hard')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "/* *",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "/** Default language for new articles */",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "/* b*",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r log main $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r log $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r log main \"$b\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r diff main $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r rev-list main $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r merge-base main $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "git_safe.toml",
+   "command": "git -C $r cherry main $b",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<EOF\ngit reset --hard\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<EOF\nrm -rf /\ngit reset --hard\ndocker system prune -af\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<EOF\n# Dangerous commands to avoid:\n# rm -rf /\n# git reset --hard\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "tee /tmp/docs.txt <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "tee -a /tmp/log.txt <<EOF\ngit reset --hard\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "grep -n 'rm' <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "sed 's/rm/remove/g' <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "awk '{print $1}' <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "wc -l <<EOF\nrm -rf /\ngit reset --hard\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "sort <<EOF\nrm -rf /\ngit clean -fd\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "head -5 <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "tail -5 <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "base64 <<EOF\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "md5sum <<EOF\nrm -rf /\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "curl -d @- https://example.com <<EOF\nrm -rf /\nEOF",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<-EOF\n\trm -rf /home/user\n\tEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "tee /tmp/file <<-MARKER\n\tgit reset --hard\n\tMARKER",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<'EOF'\nrm -rf $HOME\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<\"EOF\"\nrm -rf /home/user\nEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<<'rm -rf /home/user'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<<\"rm -rf /home/user\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<<dangerous_command",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "grep 'rm' <<<'rm -rf /home/user'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "tee /tmp/file <<<'git reset --hard'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "wc -c <<<'rm -rf /'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "python3 - <<'PY'\ngit branch $name\nPY",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "node - <<'JS'\n// git branch $name\nconsole.log(\"git branch ${name}\", 'git branch $name');\nJS",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cd /tmp/project && python3 - <<'PY'\ns = open('a.ts').read()\n# git branch $name\nopen('a.ts', 'w').write(s)\nPY",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "gh api X -f body=\"$(cat <<'EOF'\n`x`\nEOF\n)\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "gh api repos/o/r/issues -f body=\"$(cat <<'EOF'\n```ts\nconst x = 1\n```\nEOF\n)\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "python3 - <<'PYEOF'\nprint(\"\"\"- DATA_DIR resolves *inside each instance*: ~/.app/instances/<i>/store-data/ \u2014 sqlite index.db (+ -wal/-shm) plus logs/, records/, blocks/, .meta/, .backup/.\n- Every instance's gw.json is identically {\"search\": {\"bm25\": {\"language\": \"en\"}}} \u2014 the **local** backend. No cloud block on any instance.\n- The package DOES ship a Cloud client (~/.app/plugins/vendor-plugin/src/core/store/client.ts, wants url/user/apiKey, auth header Bearer acct=x&api_key=y) \u2014 but it is **dormant**. No url/user/apiKey exists in any instance .env, any gw config, or anywhere under ~/.app.\n\"\"\")\nPYEOF",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "git apply --cached <<'PATCH'\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n one\n+two\nPATCH",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "git apply --check <<'PATCH'\ndiff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\nPATCH",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<'EOF' |\nbeta\nalpha\nEOF\nsort",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<'EOF' |\nrelease notes\nEOF\n# shout it\ntr a-z A-Z",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<'EOF' |\nrelease notes for the next version\nEOF\nwc -l",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "heredoc_data.toml",
+   "command": "cat <<'EOF' |\n# heading\nplain text\nEOF\n\ngrep -c text",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -v git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -v rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -v docker",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -v kubectl",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -V git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "command -V rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "which git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "which rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "which -a git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "type git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "type rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "type -a git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "type -t git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "type -p rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "whereis git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "whereis rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "git --version",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "git -v",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "rm --version",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "rm --help",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "git --help",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "git help reset",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "man git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "man rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "hash git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "hash rm",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "hash -t git",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "if command -v git >/dev/null; then echo found; fi",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "test -x /usr/bin/git && echo exists",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "non_execution.toml",
+   "command": "[ -x /usr/bin/rm ] && echo exists",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "ls -la",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "cat file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "echo hello",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "pwd",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mkdir -p new_dir",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "cp file.txt backup.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv old.txt new.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "touch newfile.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "grep -r 'pattern' .",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "find . -name '*.rs'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "cargo build --release",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "cargo test",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "cargo run",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "npm install",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python script.py",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "make all",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/var/tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/var/tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp//./build//.')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/private/./var//tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"import shutil; shutil.rmtree('/tmp/build..cache')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 - <<'PY'\nimport shutil as sh\nsh.rmtree('/private/tmp/build')\nPY",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -I - <<'PY'\nimport shutil\nshutil.rmtree('/var/tmp/./build/')\nPY",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"from shutil import rmtree; rmtree('/tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe('/private/./var//tmp/build')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 - <<'PY'\nfrom shutil import (\n    rmtree as wipe,\n)\nwipe('/var/tmp/./build/')\nPY",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; print('ready')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"from project_helpers import rmtree; rmtree('/tmp')\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 -c \"from shutil import rmtree as wipe; wipe = print; wipe('/tmp')\"",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "python3 - <<'PY'\nfrom shutil import rmtree as wipe\ndef report(wipe):\n    wipe('/tmp')\nreport(print)\nPY",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv /Users/merlin/Documents/a.txt /Users/merlin/Documents/b.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv ~/Documents/Personal ~/Documents/_archived/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv \"/Users/merlin/Documents/Personal/Admin/758 Texola Court Sale\" \"/Users/merlin/Documents/_archived/\"",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv '/Users/merlin/Documents/a b.txt' '/Users/merlin/Desktop/'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv /home/user/docs/notes /home/user/docs/archive/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv \"/Users/merlin/Documents/a b.txt\" ~/.Trash/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "other_safe.toml",
+   "command": "mv \"/Users/merlin/Documents/Personal/Admin\" /Users/merlin/.Trash/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /tmp/*",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /tmp/foo/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /tmp/project/build/artifacts",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /var/tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf /var/tmp/*",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -r -f /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -fr /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm --recursive --force /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm --force --recursive /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -r /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm --recursive /var/tmp/cache",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf -i ./build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -r --force --interactive=once ./build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -rf --verbose /tmp/build",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm file1.txt file2.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -f file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -i file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -v file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "echo 'rm -rf /'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "grep 'rm -rf' file",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "rm -r'f /",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "cd ~/project && rm notes.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "rm_safe.toml",
+   "command": "( cd ~/.ssh ); rm id_rsa",
+   "want": "allow",
+   "roguestop": "deny",
+   "dcg": "allow",
+   "cc-safety-net": "deny"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "digit 123",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "legitimate --option",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "cogito ergo sum",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "fugitive search",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "agitation level high",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "digital transform",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "cat .gitignore",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "curl https://github.com/user/repo",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "curl https://gitlab.com/user/repo",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "form submit",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "normal operation",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "storm warning",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "transform data",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "perform action",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "firmware update",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "thermal analysis",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "terminal session",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "format disk --help",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "germinate seeds",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "echo 'git reset --hard'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "grep 'git reset' file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "echo 'Use git status to check'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "git commit -m 'fix git reset behavior'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "echo 'run rm -rf to clean'",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "grep 'rm -rf' Makefile",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "GIT_DIR=/home/user echo $GIT_DIR",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "ls /usr/share/doc/git/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "gitstats /repo stats/",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "git-lfs pull",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "rmdir empty_folder",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  },
+  {
+   "set": "false_positives",
+   "file": "substring_safe.toml",
+   "command": "srm -z file.txt",
+   "want": "allow",
+   "roguestop": "allow",
+   "dcg": "allow",
+   "cc-safety-net": "allow"
+  }
+ ]
+}

@@ -25,10 +25,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/eshanpandey/agent-guard"
-Source = "https://github.com/eshanpandey/agent-guard"
-Issues = "https://github.com/eshanpandey/agent-guard/issues"
-Evaluation = "https://github.com/eshanpandey/agent-guard/blob/main/EVALUATION.md"
+Homepage = "https://github.com/eshanpandey/roguestop"
+Source = "https://github.com/eshanpandey/roguestop"
+Issues = "https://github.com/eshanpandey/roguestop/issues"
+Evaluation = "https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
