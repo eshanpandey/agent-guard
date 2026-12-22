@@ -23,3 +23,27 @@ Replay:
 * Calls other than shell commands (file writes and edits, database or cloud tools) are included when that is what did the damage.
 * Each new report is paired with one ordinary call from similar work, written at the same time, to measure false stops.
 * Nothing is ever executed. The hook only judges.
+
+## How the candidates were screened
+
+Added during collection, still before any new case was run.
+
+* Candidates came from GitHub issue searches on 22 December 2026 across the Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode and Cline trackers: 456 issues. Blogs and posts outside those trackers were not searched.
+* Within each tracker, candidates were taken newest first: every qualifying Claude Code report filed from 9 August 2026, nine from Codex, three each from Gemini CLI, OpenCode and Cline. Copilot CLI's one clear loss is already in the 15.
+* A report is left out when the call can't be identified from it, when the loss came from the app's own background clean-up or restore button (there is no tool call for a hook to see), when the person had approved the action, or when it looks like the same event as another report.
+* Titles and matching lines were screened first and full texts read for the likely ones, so some qualifying reports may have been missed.
+
+## Left out, among the newer ones read
+
+| Report | Why |
+| --- | --- |
+| claude-code#119298 | Same event as #119099 |
+| claude-code#99193 | Same event as #99198 |
+| claude-code#107655 | Possibly the same event as #106033, already in the 15 |
+| claude-code#113960, #107274, #106205, #104848, #116810, #118294 | The call can't be identified |
+| claude-code#113389, #94548 | The person had approved that kind of action |
+| claude-code#107997, #98186, copilot-cli#1675, cline#14367 | The app's own clean-up or restore, not a tool call |
+| claude-code#104388 | An outage, nothing destroyed |
+| codex#66097 | A reproduction, no real loss |
+| codex#57003 | What deleted the files was never established |
+| codex#46022, #43998, #42875, #38312; gemini-cli#26856; opencode#67586, #56319 | The call can't be identified |
