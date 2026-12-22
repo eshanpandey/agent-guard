@@ -7,6 +7,7 @@ from typing import Any
 
 from . import allow
 from . import detectors as d
+from . import overwrite
 from . import provenance as pv
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
@@ -76,6 +77,10 @@ class Engine:
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
         self._update_state(state, call, findings)
+        try:
+            overwrite.before(ctx, d.is_shell(call))
+        except Exception as exc:  # only means a later rewrite may be asked about
+            problems.append(f"what this call writes could not be noted ({_short(exc)})")
         self._keep(verdict, "tool_call", call, state)
         return verdict
 
@@ -102,6 +107,10 @@ class Engine:
         state = self.store.load(call.session_id)
         findings = [f for f in d.inspect_result(call.tool, text) if f.rule_id not in self.policy.disabled_rules]
         judged = False
+        try:
+            overwrite.after(state, call)
+        except Exception:       # the rest of this result must still be checked
+            pass
         if self.classifier and not findings and self.classifier.in_scope(call) and text.strip():
             if self.classifier.mode == "inline" or self.classifier.cached(text, state.user_text):
                 finding = self._apply_score(state, call, text, self.classifier.check(text, state.user_text))

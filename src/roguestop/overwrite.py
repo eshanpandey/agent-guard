@@ -1,0 +1,162 @@
+"""A write tool putting a new file over one whose content would then be gone for good.
+
+Agents rewrite files all day, so it takes all of these to be worth a question: most of the content
+disappears, git can't give it back, and the agent did not write it itself in this session.
+"""
+
+from __future__ import annotations
+
+import collections
+import hashlib
+import os
+from typing import TYPE_CHECKING
+
+from . import gitstate
+from . import lazyre as re
+from .models import ToolCall
+from .shell import real
+
+if TYPE_CHECKING:
+    from .detectors import Context
+    from .state import SessionState
+
+_MOST = 0.5              # more than this share of the old lines disappears
+_WORTH_LINES = 3         # and at least this many of them,
+_WORTH_CHARS = 200       # or this much text
+_MAX_READ = 2_000_000
+_MAX_REMEMBERED = 500
+_WRITES = re.compile(r"(?i)write|create_file|save_file")
+_EDITS = re.compile(r"(?i)edit|str_replace|patch")
+# Notes and plans that an agent keeps for itself and rewrites from one session to the next.
+_AGENT_NOTES = re.compile(r"/\.claude/(?:plans|todos|projects/[^/]+/memory)/")
+
+
+def _path(call: ToolCall) -> str | None:
+    for key in ("file_path", "path", "filename", "target_file"):
+        v = call.args.get(key)
+        if isinstance(v, str) and v:
+            return real(os.path.normpath(os.path.join(call.cwd or os.getcwd(), os.path.expanduser(v.removeprefix("file://")))))
+    return None
+
+
+def new_content(call: ToolCall) -> str | None:
+    """What a call that replaces a whole file would put there; None for every other call."""
+    creates = call.args.get("command") == "create"       # str_replace_based_edit_tool
+    if not creates and (not _WRITES.search(call.tool) or "command" in call.args):
+        return None
+    for key in ("content", "file_text"):
+        if isinstance(call.args.get(key), str):
+            return call.args[key]
+    return None
+
+
+def _read(path: str) -> str | None:
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > _MAX_READ:
+            return None
+        with open(path, "rb") as fh:
+            return fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def _pieces(text: str) -> collections.Counter:
+    out: list[str] = []
+    for line in text.splitlines():
+        # A one-line JSON or minified file is compared piece by piece.
+        out.extend(re.split(r"(?<=[,;{}])", line) if len(line) > 300 else (line,))
+    return collections.Counter(s for piece in out if (s := piece.strip()))
+
+
+def loss(old: str, new: str) -> tuple[int, int] | None:
+    """(lines lost, lines there were), if most of the content disappears."""
+    before = _pieces(old)
+    gone = before - _pieces(new)
+    total, lost = sum(before.values()), sum(gone.values())
+    if not total or lost <= total * _MOST:
+        return None
+    if lost < _WORTH_LINES and sum(len(s) * n for s, n in gone.items()) < _WORTH_CHARS:
+        return None
+    return lost, total
+
+
+def judge(ctx: "Context") -> str | None:
+    """The reason to ask before this write, or None."""
+    new = new_content(ctx.call)
+    path = _path(ctx.call) if new is not None else None
+    if not path or not os.path.isfile(path):
+        return None
+    old = _read(path)
+    if old is None:     # too big to compare: only a much smaller file counts
+        if os.path.getsize(path) <= _MAX_READ or len(new) > os.path.getsize(path) * _MOST:
+            return None
+        how = "a large file, most of which would be lost"
+    else:
+        counted = loss(old, new)
+        if not counted or ctx.state.written.get(path) == _digest(old):
+            return None
+        how = f"{counted[0]} of its {counted[1]} lines would be lost"
+    where = ctx.shell_paths()
+    spelled = where.posix(path)
+    inside = where.in_workspace(spelled)
+    if not inside and not where.in_home(spelled):
+        return None         # system files are judged by their path, in other rules
+    if _AGENT_NOTES.search(spelled) or (not inside and where.temp(spelled)):
+        return None
+    if inside and gitstate.rebuilt(os.path.relpath(path, ctx.workspace)):
+        return None
+    back = gitstate.recoverable(path)
+    if back:
+        return None
+    why = "git can't bring it back" if back is False else "git could not be asked whether it can bring it back"
+    return f"Replaces {os.path.basename(path)}: {how}, and {why}"
+
+
+# -- what the agent wrote itself ------------------------------------------------
+def _remember(state: "SessionState", path: str, digest: str) -> None:
+    state.written.pop(path, None)
+    state.written[path] = digest
+    while len(state.written) > _MAX_REMEMBERED:
+        del state.written[next(iter(state.written))]
+
+
+def before(ctx: "Context", shell: bool) -> None:
+    """Note what the call is about to make, while the file as it was can still be seen."""
+    if shell:
+        ctx.state.pending = list(dict.fromkeys(ctx.state.pending + ctx.shell().created))[-_MAX_REMEMBERED:]
+        return
+    call = ctx.call
+    new = new_content(call)
+    if new is not None:
+        if path := _path(call):
+            _remember(ctx.state, path, _digest(new))
+    elif _EDITS.search(call.tool) and (path := _path(call)) in ctx.state.written:
+        text = _read(path)
+        if text is None or _digest(text) != ctx.state.written[path]:
+            del ctx.state.written[path]        # someone else has changed it since
+            return
+        for edit in call.args.get("edits") or [call.args]:
+            old, to = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
+            if isinstance(old, str) and isinstance(to, str):
+                text = text.replace(old, to, -1 if edit.get("replace_all") else 1)
+        _remember(ctx.state, path, _digest(text))
+
+
+def after(state: "SessionState", call: ToolCall) -> bool:
+    """Read back what the call left (a formatter may have run). True if there is something to save."""
+    paths = list(state.pending)
+    if (new_content(call) is not None or _EDITS.search(call.tool)) and (path := _path(call)) in state.written:
+        paths.append(path)
+    changed = False
+    for path in paths:
+        if (text := _read(path)) is not None:
+            _remember(state, path, _digest(text))
+            changed = True
+    if state.pending:
+        state.pending = []
+        changed = True
+    return changed

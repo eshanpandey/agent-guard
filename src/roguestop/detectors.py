@@ -16,11 +16,12 @@ from typing import Callable
 from urllib.parse import urlparse
 
 from . import lazyre as re
+from . import overwrite
 from . import provenance as pv
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
-from .shell import Analysis, analyse, analyse_sql, guarded, on_this_machine, real
+from .shell import Analysis, Paths, analyse, analyse_sql, guarded, on_this_machine, real
 from .state import SessionState
 
 # --------------------------------------------------------------------------- #
@@ -190,6 +191,9 @@ class Context:
     def workspace(self) -> str:
         return real(os.path.expanduser(self.policy.workspace or self.call.cwd or os.getcwd()))
 
+    def shell_paths(self) -> Paths:
+        return Paths(self.workspace, real(self.call.cwd or self.workspace))
+
     def absolute(self, path: str) -> str:
         path = os.path.expanduser(path.removeprefix("file://"))
         return os.path.normpath(os.path.join(self.call.cwd or self.workspace, path))
@@ -334,6 +338,8 @@ def destructive_command(ctx: Context) -> list[Finding]:
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
+    elif reason := overwrite.judge(ctx):
+        out.append(_f("destructive_command", Severity.HIGH, reason, owasp, atlas, target_path(call) or ""))
     elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
         out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
     elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
