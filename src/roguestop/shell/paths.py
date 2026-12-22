@@ -8,7 +8,7 @@ import posixpath
 import re
 
 from ..audit import home
-from .marks import GLOBS, KEY, TOKEN, UNKNOWN, UQ, US, UU, UN, plain
+from .marks import GLOBS, KEY, TOKEN, UNKNOWN, UQ, UU, UN, plain
 
 _DRIVE = re.compile(r"^([A-Za-z]):(?=[\\/]|$)")
 _HOME_LIKE = re.compile(r"^(?:/(?:home|Users)/[^/]+|/root|/[a-z]/users/[^/]+)$", re.I)

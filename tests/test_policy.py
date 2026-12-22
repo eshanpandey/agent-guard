@@ -145,3 +145,8 @@ def test_trust_needs_a_person_at_a_terminal(project, command):
     assert out.returncode == 0 and "mode" in shown and "\u202e" not in shown and "\\u202e" in shown
     assert policy.load(search_from=str(project.folder)).mode == "monitor"
     assert json.loads((home() / "trusted.json").read_text())
+
+
+def test_the_example_policy_has_no_mistakes():
+    text = (ROOT / "examples" / "strict-policy.yaml").read_text(encoding="utf-8")
+    policy.from_dict(policy.parse_text(text))

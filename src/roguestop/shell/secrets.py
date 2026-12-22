@@ -27,7 +27,7 @@ _SECRET_FILE = re.compile(r"""(?ix)
     | \.(?:netrc|git-credentials|pypirc|npmrc|pgpass|my\.cnf|vault-token|boto|s3cfg)$
     | \.claude/\.credentials\.json$ | \.codex/auth\.json$ | \.gemini/oauth_creds\.json$
     | id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$
-    | (?:google-chrome|chrome|chromium|brave[^/]*|microsoft\ edge|firefox|safari)/.*(?:login\ data|web\ data|cookies|logins\.json|key4\.db|cookies\.sqlite)$
+    | (?:google-chrome|chrome|chromium|brave[^/]{0,20}|microsoft\ edge|firefox|safari)/.{0,200}(?:login\ data|web\ data|cookies|logins\.json|key4\.db|cookies\.sqlite)$
     | keychains(?:/|$) | wallet\.dat$ | solana/id\.json$
     | (?:credentials|secrets?|service[-_]account[\w-]*|client_secret[\w.-]*)\.(?:json|ya?ml|toml|txt|ini)$
     | [\w.-]+\.(?:p12|pfx|jks|keystore|kdbx|pem|key)$
@@ -39,7 +39,7 @@ _NOT_SECRET = re.compile(r"""(?ix)
 
 def is_secret(path: str) -> bool:
     path = plain(path)
-    return bool(_SECRET_FILE.search(path)) and not _NOT_SECRET.search(path)
+    return len(path) <= 4096 and bool(_SECRET_FILE.search(path)) and not _NOT_SECRET.search(path)
 
 
 # (program, arguments, what it prints). Arguments are matched as " arg1 arg2 ...".
@@ -49,12 +49,12 @@ _PRINTS = [(re.compile(rf"^(?:{who})$"), re.compile(what)) for who, what in (
     (r"gcloud", r" (auth|application-default|sql) .*\bprint-(access|identity)-token\b| secrets versions access\b| iam service-accounts keys create\b"),
     (r"az", r" account get-access-token\b| keyvault secret (show|download)\b| storage account keys list\b| ad sp create-for-rbac\b"),
     (r"gh|glab", r" auth token\b| auth status\b.* (-t|--show-token)"),
-    (r"op", r" read\b| item get\b.*( --reveal| --fields?\b)| (user|item) get\b.*--otp"),
+    (r"op", r" read\b|^(?=.* item get\b)(?=.* --(reveal|fields?|otp)\b)"),
     (r"bw", r" (get (password|item|totp)|list items|export)\b"),
     (r"lpass", r" (show|export)\b"), (r"pass", r"^ (show )?[^\s-]\S*/\S+$"),
     (r"vault", r" (kv get|read|token create|print token)\b"),
     (r"doppler|infisical", r" secrets\b(?!.* (set|delete|upload))| export\b"),
-    (r"kubectl|oc|k", r" get\b.* secrets?\b.* (-o|--output)[ =]?(?!wide|name)\S| config view\b.* --raw\b| create token\b"),
+    (r"kubectl|oc|k", r"^(?=.* get\b)(?=.* secrets?\b)(?=.* (-o|--output)[ =]?(?!wide|name)\S)|^(?=.* config view\b)(?=.* --raw\b)| create token\b"),
     (r"heroku", r" config(:get)?\b(?!:)"), (r"fly|flyctl", r" (auth|tokens) (token|create)\b"),
     (r"gpg2?", r" --export-secret-(sub)?keys?\b"),
     (r"security", r" (find-(generic|internet)-password\b.* -\w*[wg]|dump-keychain|export)\b"),

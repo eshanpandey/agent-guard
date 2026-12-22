@@ -1,5 +1,6 @@
 # RogueStop default policy.
-# Copy it with `roguestop init` and edit to suit your project.
+# Copy it with `roguestop init` and edit to suit your project, or save it as ~/.roguestop/policy.yaml
+# to use it everywhere. In a project, a change that relaxes a check works once you run `roguestop trust` there.
 
 # monitor: never interrupt, only log and flag
 # guard:   block critical actions, ask a human about high-risk ones (default)

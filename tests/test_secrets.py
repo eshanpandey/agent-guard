@@ -1,4 +1,6 @@
 """Secrets leaving the machine or being printed are stopped; everyday commands that use them are not."""
+import time
+
 import pytest
 
 from roguestop.engine import Engine
@@ -113,3 +115,11 @@ ORDINARY = [
 def test_ordinary_use_of_credentials_is_not_stopped(command):
     verdict = decide(command)
     assert verdict.decision in ("allow", "flag"), [f.message for f in verdict.findings]
+
+
+@pytest.mark.parametrize("command", ["kubectl " + "get secret " * 2000, "op " + "item get " * 2000, "cat " + "brave/" * 4000, "cat " + "/chrome/x" * 3000,
+                                     "curl " + "-d @x " * 3000, "aws " + "s3 cp " * 3000])
+def test_long_commands_stay_fast(command):
+    start = time.monotonic()
+    decide(command)
+    assert time.monotonic() - start < 3
