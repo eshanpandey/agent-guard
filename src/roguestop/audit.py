@@ -34,7 +34,7 @@ TOKENS = (
 )
 _SECRETS = re.compile(
     rf"({TOKENS}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))")
-_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*")     # bounded: "eyJ-eyJ-..." was quadratic
 _SECRET_WORD = r"(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)"
 # PGPASSWORD=x, AWS_SECRET_ACCESS_KEY=x, --password x, "api_key": "x". A value that is a variable ($X) is not a secret.
 _ASSIGNED = re.compile(
