@@ -8,14 +8,24 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
+import stat
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 
 def read_text(path: Path) -> str:
     """The file's text. Raises UnicodeDecodeError, a ValueError, if it isn't UTF-8."""
     return path.read_text(encoding="utf-8-sig")      # Windows PowerShell and Notepad may add a byte order mark
+
+
+def read_own(path: Path, limit: int = 32 << 20) -> str:
+    """A file RogueStop wrote. Something else in its place (a pipe, a link to /dev/zero) would hang or fill memory."""
+    info = os.stat(path)
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        raise OSError(f"{path} is not a file RogueStop can have written")
+    return path.read_text(encoding="utf-8")
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -35,6 +45,11 @@ def write_json(path: Path, data: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def read_event(stream: TextIO) -> Any:
+    """The JSON event a hook gets on stdin. Windows PowerShell puts a byte order mark in front of what it pipes."""
+    return json.loads(stream.read().lstrip("\ufeff"))
 
 
 def utf8_stdio() -> None:
