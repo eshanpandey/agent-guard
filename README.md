@@ -95,7 +95,7 @@ RogueStop doesn't search the command for scary words. It parses the command line
 * **Your project's clean-up goes through.** `rm -rf ./build`, `rm -rf node_modules` and deletes in `/tmp` are not stopped. Deleting the whole project, its `.git` folder or anything outside it is.
 * **Text is only text.** `git commit -m "drop rm -rf"`, `grep 'DROP TABLE'` and a heredoc written to a file don't trigger anything.
 
-On the test corpus of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard), a dedicated shell guard, RogueStop stops 183 of 189 dangerous commands and none of the 209 safe ones. dcg itself scores 188 and none. Five of RogueStop's six misses are in-project deletes such as `rm -rf ./build`, which it allows on purpose. The rules were tuned on this corpus, so read it as coverage, not as an independent test ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
+It will miss things. In a blind test of version 0.3.5, on commands its rules had never been tuned on, it stopped 127 of 211 dangerous ones and got in the way of 10 of 167 ordinary ones. The misses have since been used to improve the rules ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
 
 ## Install as a Claude Code plugin
 

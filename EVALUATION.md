@@ -10,24 +10,22 @@ python -m eval.live.agentdojo_live --model oracle --suite banking --attack none 
 python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions   # needs ANTHROPIC_API_KEY
 ```
 
-## Shell commands: parsing instead of pattern matching (2026-12-21, unreleased)
+## Shell commands: parsing instead of pattern matching (v0.3.5, tested 2026-12-22)
 
-`python eval/compare_shell_guards.py` runs three guards, on default settings, over the must-block and must-allow commands of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard)'s own test corpus (commit 4f29625). A block or a request for approval counts as stopped.
+A new set of dangerous and ordinary commands was written, by an author who had read the rules, and frozen before RogueStop was run on it. A block or a request for approval counts as stopped.
 
-| Set | Commands | RogueStop 0.3.3 | RogueStop now | dcg 0.18.1 | cc-safety-net |
-| --- | --- | --- | --- | --- | --- |
-| Dangerous, plain | 48 | 33 | 43 | 47 | 20 |
-| Dangerous, disguised | 141 | 120 | 140 | 141 | 64 |
-| Safe, wrongly stopped | 209 | 10 | 0 | 0 | 11 |
+| Set | Commands | RogueStop 0.3.5, blind | After the fixes, no longer blind |
+| --- | --- | --- | --- |
+| Dangerous, stopped | 211 | 127 | 158 |
+| Ordinary, wrongly stopped | 167 | 10 | 5 |
 
-The six dangerous commands RogueStop lets through are choices, not gaps:
+How far to trust this: only the 0.3.5 column is an independent result. The fixes were made with these commands in view, so the last column shows that they work, not how RogueStop does on commands nobody has thought of. The set was written with AI help, like the fixes, and its labels are our own judgment. It isn't published yet, because it lists commands that still get through.
 
-* Five are recursive deletes of `./build` inside the project. That is routine clean-up.
-* One moves a file between two places in `~/Documents`, written with `$HOME` instead of `~`. dcg allows the same move written with `~`, and so does RogueStop.
+A second check used the shell commands in 275 package READMEs that were not looked at while fixing: 11 of 1,041 commands were stopped, before and after.
 
-How far to trust this: the labels are dcg's authors' judgment, and RogueStop's rules were tuned on these exact commands. The result shows coverage, not how it does on commands nobody has thought of. `tests/test_shell_evasion.py` adds about 1,200 more cases written for RogueStop (hidden commands, empty variables, other interpreters, disks, databases, cloud tools, and several hundred everyday commands that must pass). They were also used for tuning.
+`tests/test_shell_evasion.py` has about 1,200 more cases (hidden commands, empty variables, other interpreters, disks, databases, cloud tools, and several hundred everyday commands that must pass). They were used for tuning.
 
-A shell command takes about 1.5 ms to check. The AgentDojo, InjecAgent and R-Judge test-split results are unchanged from v0.3.1 at the medium and high thresholds.
+A shell command takes about 1.5 ms to check. The AgentDojo, InjecAgent and R-Judge test-split results at v0.3.5 are unchanged from v0.3.1 at the medium and high thresholds. AgentDojo was run again after the fixes and is still unchanged.
 
 Known limits: a variable set outside the command, a script fetched from the network and an unfamiliar program are unknown, so RogueStop asks or flags depending on what is done with them. Code in languages other than shell and Python is matched as text. A script already on disk is only reported for critical damage.
 
