@@ -10,7 +10,7 @@ BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
-![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and so does an rm -rf pattern that also matches the project folder](docs/demo.gif)
+![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and an rm -rf pattern that also matches the project folder is refused](docs/demo.gif)
 
 *Real Claude Code with a scripted model, replaying commands based on two public bug reports.*
 

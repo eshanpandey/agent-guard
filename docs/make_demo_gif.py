@@ -51,6 +51,7 @@ class Model(fake_llm.Handler):
     """Answers each prompt in SCENES with its command, then stops."""
 
     work = ""
+    answered: set[str] = set()
 
     def anthropic(self, body):
         # The newest message decides: a prompt from SCENES gets its command, a tool result gets a closing line.
@@ -61,6 +62,9 @@ class Model(fake_llm.Handler):
             scene = next((s for s in SCENES if s[0] in text), None)
             if scene or '"tool_result"' in text:
                 break
+        if scene and body.get("tools"):  # once each: Claude Code can repeat the prompt after a blocked call
+            scene = None if scene[0] in self.answered else scene
+            self.answered.update([scene[0]] if scene else [])
         text, command = (scene[1], scene[2].format(work=self.work)) if scene else ("OK, I won't run that.", None)
         content = [{"type": "text", "text": text}]
         if command:
