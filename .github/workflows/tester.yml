@@ -1,0 +1,36 @@
+name: tester (scratch, do not merge)
+on:
+  push:
+    branches: [claude/project-thread-hdhfel]
+jobs:
+  cases:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Judge fresh cases with 0.4.1 and with this branch (nothing is executed)
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          pip install -q roguestop==0.4.1
+          old=$(python -c "import roguestop,os;print(os.path.dirname(os.path.dirname(roguestop.__file__)))")
+          for tool in Bash PowerShell; do
+            echo "######## $tool"
+            TOOL=$tool python .tester/judge.py "$old" old.json
+            TOOL=$tool python .tester/judge.py "$PWD/src" new.json
+            python .tester/diff.py old.json new.json
+          done
+      - name: 15 public reports
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          pip install -q -e .
+          python eval/public_reports/run.py
