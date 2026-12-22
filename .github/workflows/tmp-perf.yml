@@ -1,0 +1,16 @@
+name: tmp-perf
+on: push
+permissions:
+  contents: read
+jobs:
+  time:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - shell: bash
+        run: |
+          git worktree add -q ../v041 v0.4.1
+          python scripts/tmp_perf.py 0.4.1="$(cd ../v041 && pwd -W)" 0.5.0="$(pwd -W)"
