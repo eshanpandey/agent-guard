@@ -24,7 +24,8 @@ TEMP = "/var/folders/ab/cdef123/T/"
 
 @pytest.fixture(autouse=True)
 def a_mac(monkeypatch):
-    monkeypatch.setenv("HOME", "/Users/sam")
+    for var in ("HOME", "USERPROFILE"):      # Windows runs these tests too, and looks at the second
+        monkeypatch.setenv(var, "/Users/sam")
     monkeypatch.setenv("TMPDIR", TEMP)
 
 
