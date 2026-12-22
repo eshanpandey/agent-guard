@@ -10,7 +10,9 @@ BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
-@@GIF@@
+![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and so does an rm -rf pattern that also matches the project folder](docs/demo.gif)
+
+*Real Claude Code with a scripted model, replaying commands based on two public bug reports.*
 
 ## Install
 
@@ -153,6 +155,7 @@ No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If
 | --- | --- |
 | `/roguestop:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
 | `/roguestop:recent [n]` | The last flagged, blocked or asked-about tool calls |
+| `/roguestop:allow` | What was stopped in the last day, and how to let one of them through |
 | `/roguestop:verify-log` | Proves the audit log was not edited, reordered or truncated |
 | `/roguestop:status` | Active mode, policy and log location |
 | `/roguestop:check <tool> <input>` | What RogueStop would do with a call, without running it |
@@ -238,6 +241,21 @@ from roguestop.frameworks.crewai import install                     # CrewAI
 install()
 ```
 
+## When it stops something you wanted
+
+In Claude Code, answer **Yes** to the prompt. To stop being asked, or where the agent can't ask you (Codex, Gemini CLI), use the code in the message, in your own terminal:
+
+```bash
+roguestop allow 3f9a1c            # let that exact call through once, within the hour
+roguestop allow 3f9a1c --always   # never ask about it again in this folder
+roguestop allow                   # what was stopped in the last day, with codes
+roguestop allow --list            # what you have allowed; --remove CODE to undo
+```
+
+With the plugin, type `/roguestop:allow` in Claude Code instead. It lists the codes and shows the full command to paste, because plugins don't put anything on your PATH.
+
+This covers one exact command in one folder, so allowing `git push -f origin my-branch` doesn't allow any other push or delete. It asks again if the rules see the command doing something new, for example because a script it runs has changed. It can't unblock critical actions, anything that follows injected instructions, or changes to RogueStop itself. Nothing in a project can add to the list, and an agent can't either without getting around the rules: see [Limits](#limits). `rm -rf $DIR`, where the target is only known when it runs, can be allowed once but not always.
+
 ## Policy
 
 `roguestop init` writes a `.roguestop.yaml` you can edit. RogueStop finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/roguestop/blob/main/examples/strict-policy.yaml).
@@ -319,6 +337,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * Shell commands are read, not run. RogueStop can't know what a program it has never seen will do, what an existing environment variable holds, or what a remote script contains. For a script already on disk it only reports critical damage, because projects' own scripts often reset or delete things on purpose.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
+* `roguestop allow` needs a person at a terminal, and the rules stop agents from running it or writing its files. It is still a file in your home folder, so a program the rules don't recognise could write it.
 * Hook mode fails open: if RogueStop itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`roguestop api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.

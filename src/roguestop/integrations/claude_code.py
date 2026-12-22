@@ -52,7 +52,7 @@ def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny" if verdict.decision == Decision.BLOCK else "ask",
-                    "permissionDecisionReason": f"RogueStop: {verdict.summary()}",
+                    "permissionDecisionReason": f"RogueStop: {verdict.summary(can_ask=True)}",
                 }
             }
         return None

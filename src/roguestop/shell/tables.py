@@ -164,6 +164,9 @@ RULES = [
     _r(r"flyway|liquibase", r" (clean|dropall|drop-all)\b", HIGH, "Wipes a database"),
     # the guard itself
     _r(r"roguestop|agentguard", r" (uninstall|disable)\b", HIGH, "Switches RogueStop off"),
+    # Only a person may decide what it lets through: see allow.py. Listing and removing stay fine.
+    _r(r"roguestop|agentguard|roguestop_lite\.py", r"^ (allow (?!--list|--remove)\S|trust\b)", CRITICAL, "Lets an agent approve its own commands"),
+    _r(r"\S+", r"[ /](roguestop(\.cli)?|agentguard|roguestop_lite\.py) (allow (?!--list|--remove)\S|trust\b)", CRITICAL, "Lets an agent approve its own commands"),
     _r(r"pip3?|pipx|uv|brew", r" (tool |pip )?uninstall\b.* (roguestop|agentguard)\b", HIGH, "Switches RogueStop off"),
     _r(r"claude", r" plugin (uninstall|disable|remove)\b.*(roguestop|agent-?guard)", HIGH, "Switches RogueStop off"),
 ]

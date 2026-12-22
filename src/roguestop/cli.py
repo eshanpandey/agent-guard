@@ -237,6 +237,20 @@ def uninstall_cmd(agents: tuple[str, ...]) -> None:
         sys.exit(1)
 
 
+@main.command("allow")
+@click.argument("code", required=False)
+@click.option("--always", is_flag=True, help="Stop asking about this exact call in this folder, instead of allowing it once.")
+@click.option("--list", "listing", is_flag=True, help="Show what is allowed now.")
+@click.option("--remove", metavar="CODE", help="Ask about this one again.")
+def allow_cmd(code: str | None, always: bool, listing: bool, remove: str | None) -> None:
+    """Let one stopped call through. Without a code, lists the calls stopped in the last day.
+
+    Only works in your own terminal, so an agent can't allow its own commands.
+    """
+    from .allow import run
+    sys.exit(run(code, always, listing, remove))
+
+
 @main.command("doctor")
 def doctor_cmd() -> None:
     """Check that RogueStop is installed correctly and really blocks a dangerous call."""

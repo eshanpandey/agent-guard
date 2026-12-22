@@ -95,6 +95,11 @@ def cmd_check(args):
     return 0
 
 
+def cmd_allow(args):
+    from roguestop.allow import run
+    return run(args.code, args.always, args.list, args.remove)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="roguestop-lite")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -113,6 +118,12 @@ def main(argv=None):
     c.add_argument("tool")
     c.add_argument("args", nargs="?", help='a shell command, or the tool input as JSON')
     c.set_defaults(fn=cmd_check)
+    w = sub.add_parser("allow")
+    w.add_argument("code", nargs="?")
+    w.add_argument("--always", action="store_true")
+    w.add_argument("--list", action="store_true")
+    w.add_argument("--remove", metavar="CODE")
+    w.set_defaults(fn=cmd_allow)
     a = p.parse_args(argv)
     return a.fn(a)
 
