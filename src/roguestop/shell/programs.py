@@ -13,6 +13,7 @@ from .. import lazyre as re
 from . import code as code_rules
 from .git import run_git
 from .interp import TEMP_VARS, Env, decode, printf
+from . import downloads as dl
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
 from .powershell import BLOCK
@@ -85,6 +86,11 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
             env.args, env.calls = saved
     note_reads(sh, name, args, env)
     sh.ran += 1
+    if "/" in raw or "\\" in raw or sh.paths.windows or (name not in HANDLERS and name not in WRAPPERS):
+        dl.runs(sh, raw, env, script=False)
+    dl.starts(sh, name, args, env)
+    dl.fetches(sh, name, args, env)
+    dl.unpacks(sh, name, args, env, stdin)
     looks = args[0] in GIT_READ_ONLY if name == "git" and args else name in READ_ONLY
     if not looks or any(a.startswith(("-o", "--output", "--ext-diff", "-fprint", "-fls")) for a in args):
         sh.acts = True
@@ -475,6 +481,8 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> None:
     if len(sources) == 1 and dest and (to := sh.where(dest, env)) and (text := sh.read(sources[0], env)) != UQ:
         sh.files[to] = text
+    for src in sources:
+        dl.follow(sh, src, dest if len(sources) == 1 else (dest or "") + "/", env)
     for cwd in env.cwds:
         for src in sources:
             if v := sh.paths.move(src, cwd):
@@ -496,6 +504,9 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         dest = ops[-1]
     if dest:
         sh.write(dest, env)
+        if name != "scp":
+            for op in ops[:-1] if ops and dest == ops[-1] else ops:
+                dl.follow(sh, op, dest, env)
         src = sh.where(ops[0], env) if ops else None
         if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:
             sh.files[to] = text
@@ -761,6 +772,7 @@ def source(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str
         return ""
     if args[0] in ("/dev/stdin", "/proc/self/fd/0", "-"):
         return sh.text(stdin, env)
+    dl.runs(sh, args[0], env)
     loaded = sh.load(args[0], env)
     if loaded and not loaded[1]:
         return sh.text(loaded[0], env, stdin)
@@ -907,6 +919,7 @@ def run_shell(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> 
         child.args = rest[1:] or [name]
         return sh.text(rest[0], child, stdin)
     if rest and not from_stdin and rest[0] not in ("/dev/stdin", "/proc/self/fd/0"):
+        dl.runs(sh, rest[0], env)
         if not sh.load(rest[0], env):
             return UQ
         return sh.script(rest[0], rest[1:], env, stdin, "sh")
@@ -1222,6 +1235,7 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
                 break
             if base_name(a) == "roguestop_lite.py":
                 table_rules(sh, "roguestop", args[i + 1:], "")
+            dl.runs(sh, a, env)
             return sh.script(a, args[i + 1:], env, stdin, kind) if sh.load(a, env) else UQ
         i += 1
     if not stdin or stdin == UQ:

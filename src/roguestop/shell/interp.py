@@ -17,6 +17,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field, replace
 
+from . import downloads as dl
 from . import marks as mk
 from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import Compound, Part, Pipeline, Redir, Seq, Simple, Unterminated, Word, ansi_c, parse
@@ -40,6 +41,7 @@ class Hit:
     message: str
     rule: str = "destructive_command"
     guess: bool = False      # rests on text that is only known at run time
+    path: str = ""           # the downloaded file that is being run
 
 
 @dataclass
@@ -82,11 +84,12 @@ _CONST = {"IFS": " \t\n", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr
 
 
 class Shell:
-    def __init__(self, paths: Paths, read_files: bool = True) -> None:
+    def __init__(self, paths: Paths, read_files: bool = True, downloads: tuple[str, ...] | list[str] = ()) -> None:
         self.paths = paths
         self.hits: list[Hit] = []
         self.steps = 0
         self.read_files = read_files
+        self.downloads = set(downloads)    # files that came from the internet (see downloads.py)
         self.files: dict[str, str] = {}
         self.uncalled: dict[int, tuple[Compound, Env]] = {}
         self.depth = 0
@@ -156,8 +159,8 @@ class Shell:
         if self.steps > MAX_STEPS:
             raise TooComplex("steps")
 
-    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command") -> None:
-        self.hits.append(Hit(severity, message, rule, guess))
+    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command", path: str = "") -> None:
+        self.hits.append(Hit(severity, message, rule, guess, path))
 
     # -- lists, pipelines, compounds ----------------------------------------------
     def seq(self, seq: Seq, env: Env, stdin: str) -> str:
@@ -263,6 +266,10 @@ class Shell:
             path = self.where(name, env)
             if path:
                 self.files[path] = (self.files.get(path, "") if append else "") + text
+                if UN in text:
+                    self.downloads.add(path)
+                elif not append and not env.maybe:
+                    self.downloads.discard(path)        # written over with something else
 
     def where(self, name: str, env: Env) -> str | None:
         return None if unknown(name) or not env.cwds else self.paths.resolve(plain(name), env.cwds[0])
@@ -271,7 +278,7 @@ class Shell:
         path = self.where(name, env)
         if path is None:
             return KEY if is_secret(name) else UQ
-        return self.files.get(path, KEY if is_secret(path) else UQ)
+        return self.files.get(path, KEY if is_secret(path) else UN if dl.holds(self, path) else UQ)
 
     # -- expansion ----------------------------------------------------------------------
     def value(self, name: str, env: Env) -> str | None:
