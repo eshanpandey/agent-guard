@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import fnmatch
-import re
 from typing import TYPE_CHECKING
 
+from .. import lazyre as re
 from .marks import UNKNOWN, UQ, US, UU, plain, unknown
 from .tables import GIT_COMMAND_KEY
 
