@@ -546,7 +546,7 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
   async function loadPolicy() {
     const p = await api("policy");
     const el = $("#policy"); el.replaceChildren();
-    if (p.error) el.append(h("div.banner.bad", {}, `This policy could not be loaded: ${p.error}`));
+    if (p.error) el.append(h("div.banner.bad", {}, `Part of this policy is not in use: ${p.error}`));
     el.append(h("div.banner.info", {}, "Policy in effect for the folder the dashboard was started from: ", h("span.mono", {}, p.source), ". Agents started elsewhere use the policy nearest their own working folder."));
     if (!p.effective) { el.append(h("div.card", {}, h("pre.code", {}, p.text))); return; }
     const e = p.effective;

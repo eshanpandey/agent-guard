@@ -10,9 +10,10 @@ def test_legacy_policy_file_is_found(tmp_path):
 
 
 def test_new_policy_file_wins_over_legacy(tmp_path):
-    (tmp_path / ".agentguard.yaml").write_text("mode: enforce\n")
-    (tmp_path / ".roguestop.yaml").write_text("mode: monitor\n")
-    assert policy.load(search_from=str(tmp_path)).mode == "monitor"
+    (tmp_path / ".agentguard.yaml").write_text("change_freeze: true\n")
+    (tmp_path / ".roguestop.yaml").write_text("mode: enforce\n")
+    loaded = policy.load(search_from=str(tmp_path))
+    assert loaded.mode == "enforce" and not loaded.change_freeze
 
 
 def test_legacy_policy_env(tmp_path, monkeypatch):

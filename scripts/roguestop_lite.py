@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -17,7 +18,7 @@ from roguestop import __version__  # noqa: E402
 from roguestop.audit import AuditLog, home  # noqa: E402
 from roguestop.engine import Engine  # noqa: E402
 from roguestop.models import ToolCall  # noqa: E402
-from roguestop.policy import load as load_policy  # noqa: E402
+from roguestop.policy import load as load_policy, review_and_trust  # noqa: E402
 from roguestop.report import build, render  # noqa: E402
 
 
@@ -66,6 +67,8 @@ def cmd_status(args):
     print(f"Audit log: {log.path}{'' if log.path.exists() else ' (not created yet)'}")
     print(f"State: {home() / 'state'}")
     print(yaml_note)
+    for warning in policy.warnings:
+        print(f"WARNING: {warning}")
     return 0
 
 
@@ -81,6 +84,12 @@ def cmd_check(args):
     for f in verdict.findings:
         print(f"  [{f.severity}] {f.rule_id}: {f.message}  ({', '.join(f.owasp + f.atlas)})")
     return 0
+
+
+def cmd_trust(args):
+    def ask(question):
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    return review_and_trust(Path.cwd(), print, ask, sys.stdin.isatty() and sys.stdout.isatty())
 
 
 def main(argv=None):
@@ -101,6 +110,7 @@ def main(argv=None):
     c.add_argument("tool")
     c.add_argument("args", help='a shell command, or the tool input as JSON')
     c.set_defaults(fn=cmd_check)
+    sub.add_parser("trust").set_defaults(fn=cmd_trust)
     a = p.parse_args(argv)
     return a.fn(a)
 

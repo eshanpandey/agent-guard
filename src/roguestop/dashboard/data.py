@@ -269,29 +269,21 @@ def facets(records: list[dict[str, Any]]) -> dict[str, list[str]]:
 
 def policy_view(policy_path: str | None, search_from: str | None) -> dict[str, Any]:
     """The policy the guard would load from here, as data plus its source text."""
-    from ..policy import POLICY_FILENAMES, default_policy_text, load
+    from ..policy import default_policy_text, load, sources
 
-    source = None
-    if policy_path:
-        source = Path(policy_path)
-    elif os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY"):
-        source = Path(os.environ.get("ROGUESTOP_POLICY") or os.environ["AGENTGUARD_POLICY"])
-    else:
-        start = Path(search_from or os.getcwd()).resolve()
-        for folder in (start, *start.parents):
-            hit = next((folder / n for n in POLICY_FILENAMES if (folder / n).is_file()), None)
-            if hit:
-                source = hit
-                break
+    folder = str(Path(search_from or os.getcwd()).resolve())
+    files = sources(policy_path, folder)
+    p = load(policy_path, search_from=folder)
+    source = files[-1] if files else None
     try:
-        p = load(str(source)) if source else load(search_from=str(Path(search_from or os.getcwd()).resolve()))
-        error = None
-    except Exception as exc:  # show a broken policy rather than crash the dashboard
-        p, error = None, str(exc)
-    text = source.read_text() if source and source.is_file() else default_policy_text()
-    view: dict[str, Any] = {"source": str(source) if source else "built-in default policy", "text": text, "error": error}
-    if p is not None:
-        view["effective"] = {
+        text = source.read_text(encoding="utf-8", errors="replace") if source else default_policy_text()
+    except OSError:
+        text = ""
+    return {
+        "source": " + ".join(str(f) for f in files) or "built-in default policy",
+        "text": text,
+        "error": "; ".join(p.warnings) or None,
+        "effective": {
             "mode": p.mode,
             "workspace": p.workspace,
             "change_freeze": p.change_freeze,
@@ -303,6 +295,6 @@ def policy_view(policy_path: str | None, search_from: str | None) -> dict[str, A
             "disabled_rules": sorted(p.disabled_rules),
             "custom_rules": [{"id": c.id, "severity": str(c.severity), "message": c.message} for c in p.custom_rules],
             "classifier": p.classifier,
-        }
-        view["rules"] = [{"id": k, "label": v, "enabled": k not in p.disabled_rules} for k, v in RULES.items()]
-    return view
+        },
+        "rules": [{"id": k, "label": v, "enabled": k not in p.disabled_rules} for k, v in RULES.items()],
+    }
