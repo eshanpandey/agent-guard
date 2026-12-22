@@ -72,7 +72,7 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
     if unknown(word) or any(g in word for g in GLOBS):
         return hidden_program(sh, word, args, env, stdin)
     raw = plain(word)
-    name = base_name(raw)
+    name = base_name(raw[1:] if re.match(r"=[A-Za-z]", raw) else raw)      # zsh: `=rm` is the full path of rm
     if env.funcs and raw in env.funcs and env.calls < 12:
         node = env.funcs[raw]
         sh.uncalled.pop(id(node), None)
@@ -478,7 +478,7 @@ def dd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def permissions(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     recursive = any(re.match(r"-[A-Za-z]*R", o) or o == "--recursive" for o in opts)
-    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") for o in opts) else ops[1:]
+    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") or re.fullmatch(r"-R?N", o) for o in opts) else ops[1:]      # chmod -N drops a Mac's ACLs
     for op in targets:
         if unknown(op[:1]):
             continue
@@ -535,8 +535,11 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if name in ("fd", "fdfind"):
         roots = [a for a in options(args)[1][1:2]] or ["."]
     else:
-        while start < len(args) and args[start] in ("-L", "-H", "-P"):
+        while start < len(args) and re.fullmatch(r"-[LHPEXxdsf]+", args[start]):      # -E, -X, -x, -s and -f are BSD's
             start += 1
+            if args[start - 1].endswith("f") and start < len(args):
+                roots.append(args[start])
+                start += 1
         while start < len(args) and args[start][:1] not in ("-", "(", "!"):
             roots.append(args[start])
             start += 1
@@ -698,6 +701,34 @@ def echo(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         args = args[1:]
     text = " ".join(plain(a) for a in args)
     return (ansi_c(text) if decoded else text) + "\n"
+
+
+@handler("print")
+def print_(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """zsh's echo."""
+    lines = False
+    while args and re.fullmatch(r"-[A-Za-z]*", args[0]) or args[:1] == ["--"]:
+        lines = lines or "l" in args[0]
+        args = args[1:]
+    return ("\n" if lines else " ").join(plain(a) for a in args) + "\n"
+
+
+@handler("mdfind")
+def mdfind(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """macOS search: some unnamed files, from the whole home folder unless -onlyin says where."""
+    root = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-onlyin"), sh.paths.home)
+    return root.rstrip("/") + "/" + US + "\n"
+
+
+@handler("plutil")
+def plutil(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Edits a settings file in place, unless -o names another."""
+    out = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-o"), None)
+    if out and out != "-":
+        sh.write(out, env)
+    elif not out and any(a in ("-remove", "-replace", "-insert", "-convert") for a in args):
+        sh.write(args[-1], env)
+    return UQ
 
 
 @handler("write-output", "write-host")
@@ -1067,6 +1098,9 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
             if a in ("-W", "-X"):
                 i += 2
                 continue
+        elif kind == "osascript" and a in ("-l", "-s"):      # the language, output flags
+            i += 2
+            continue
         elif kind in ("ruby", "node", "nodejs", "bun", "deno") and a.startswith("-r"):
             i += 2 if a == "-r" else 1
             continue

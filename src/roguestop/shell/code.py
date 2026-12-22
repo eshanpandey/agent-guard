@@ -607,8 +607,15 @@ def check_script(sh: "Shell", kind: str, code: str, env: "Env") -> str:
     if kind in ("osascript",):
         for m in re.finditer(r'do shell script\s+"((?:\\.|[^"\\])*)"', code):
             sh.text(m.group(1).replace('\\"', '"'), env.fork(), lenient=True)
-        if re.search(r"\b(?:restart|shut down|log out)\b", code):
+        for m in re.finditer(r'''doShellScript\(\s*(["'`])((?:\\.|(?!\1).)*)\1''', code, re.S):       # the same in JavaScript
+            sh.text(re.sub(r"\\(.)", r"\1", m.group(2)), env.fork(), lenient=True)
+        said = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)      # what it does, without the text it shows
+        if re.search(r"\b(?:restart|shut down|log out)\b", said):
             sh.hit("high", "Shuts down or reboots the machine")
+        if re.search(r"\bempty\s+(?:the\s+)?trash\b", said):
+            sh.hit("high", "Empties the Trash")
+        elif re.search(r"\bdelete\b", said) and re.search(r'\bapp(?:lication)?\s+(?:id\s+)?"', code):
+            sh.hit("high", "Tells a Mac app to delete something")
         return ""
     code = _fold(code, sh.paths.home)
     code = re.sub(r"\[\s*(['\"])([A-Za-z_]\w*)\1\s*\](?=\s*\()", r".\2", code)      # x['exec']( is x.exec(

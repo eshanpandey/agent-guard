@@ -43,4 +43,4 @@ CLAUDE_PLUGIN_ROOT=$repo /usr/bin/python3 "$repo/scripts/roguestop_lite.py" stat
 time (for n in {1..10}; do print -r -- "$event" | CLAUDE_PLUGIN_ROOT=$repo /bin/sh -c "$command" >/dev/null; done)
 
 step "log"
-roguestop verify
+roguestop log verify
