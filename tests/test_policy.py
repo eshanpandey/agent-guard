@@ -1,7 +1,6 @@
 """Policy layers: a mistake never switches protection off, and a repository can't loosen it on its own."""
 import json
 import os
-import pty
 import subprocess
 import sys
 from pathlib import Path
@@ -161,6 +160,12 @@ def test_trust_needs_a_person_at_a_terminal(project, command):
     out = subprocess.run(command, cwd=project.folder, input="y\n", capture_output=True, text=True)
     assert out.returncode == 1 and not (home() / "trusted.json").exists()
 
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a pty")
+@pytest.mark.parametrize("command", COMMANDS)
+def test_trust_at_a_terminal(project, command):
+    import pty
+    project("mode: monitor\n# \u202ehidden")
     ours, theirs = pty.openpty()
     os.write(ours, b"y\n")
     out = subprocess.run(command, cwd=project.folder, stdin=theirs, stdout=theirs, stderr=theirs)
