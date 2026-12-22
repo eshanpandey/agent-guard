@@ -1,7 +1,9 @@
-"""A write tool putting a new file over one whose content would then be gone for good.
+"""A write tool putting a new `.env` file over one whose content would then be gone for good.
 
-Agents rewrite files all day, so it takes all of these to be worth a question: most of the content
-disappears, git can't give it back, and the agent did not write it itself in this session.
+Agents rewrite files all day, so only `.env` files are asked about: they hold values that exist
+nowhere else and a rewrite from memory gets them wrong. Every other file is copied by undo without
+a question. For a `.env` file it takes all of these: most of the content disappears, git can't give
+it back, and the agent did not write it itself in this session.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ _MAX_READ = 2_000_000
 _MAX_REMEMBERED = 500
 _WRITES = re.compile(r"(?i)write|create_file|save_file")
 _EDITS = re.compile(r"(?i)edit|str_replace|patch")
+# `.env`, `.env.local`, `prod.env`; not the examples that projects commit.
+_ENV_FILE = re.compile(r"(?i)(?!.*\b(?:example|sample|template|dist)\b)(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env)")
 # Notes and plans that an agent keeps for itself and rewrites from one session to the next.
 _AGENT_NOTES = re.compile(r"/\.claude/(?:plans|todos|projects/[^/]+/memory)/")
 
@@ -88,7 +92,7 @@ def judge(ctx: "Context") -> str | None:
     """The reason to ask before this write, or None."""
     new = new_content(ctx.call)
     path = _path(ctx.call) if new is not None else None
-    if not path or not os.path.isfile(path):
+    if not path or not _ENV_FILE.fullmatch(os.path.basename(path)) or not os.path.isfile(path):
         return None
     old = _read(path)
     if old is None:     # too big to compare: only a much smaller file counts

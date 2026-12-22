@@ -45,7 +45,17 @@ class Engine:
     # -- before a tool runs --------------------------------------------------
     def evaluate(self, call: ToolCall) -> Verdict:
         with self._session(call.session_id):
-            return self._evaluate(call)
+            verdict, ctx = self._evaluate(call)
+        # Copying can take a second, and other hooks of this session wait for the lock only two:
+        # so it happens after the session is saved and the lock is free.
+        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
+            try:
+                from . import undo
+                verdict.undo = undo.before(ctx)
+            except Exception as exc:  # no copy is better than no answer
+                verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
+        self._keep(verdict, "tool_call", call, None)
+        return verdict
 
     def _session(self, session_id: str):
         # Hook integrations run one process per event, and Claude Code can fire hooks for
@@ -54,7 +64,7 @@ class Engine:
         lock = getattr(self.store, "lock", None)
         return lock(session_id) if lock else self._local_lock
 
-    def _evaluate(self, call: ToolCall) -> Verdict:
+    def _evaluate(self, call: ToolCall) -> tuple[Verdict, d.Context]:
         state = self.store.load(call.session_id)
         ctx = d.Context(call=call, policy=self.policy, state=state)
         findings: list[Finding] = []
@@ -81,20 +91,14 @@ class Engine:
             verdict.unattended = True
             if verdict.decision == Decision.ASK:
                 verdict.decision, verdict.unanswered = Decision.BLOCK, True
-        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
-            try:
-                from . import undo
-                verdict.undo = undo.before(ctx)
-            except Exception as exc:  # no copy is better than no answer
-                verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
         self._update_state(state, ctx, findings)
         if verdict.decision != Decision.BLOCK:   # a refused call makes nothing that could count as the agent's own
             try:
                 overwrite.before(ctx, d.is_shell(call))
             except Exception as exc:  # only means a later rewrite may be asked about
                 problems.append(f"what this call writes could not be noted ({_short(exc)})")
-        self._keep(verdict, "tool_call", call, state)
-        return verdict
+        self._keep(verdict, "tool_call", call, state, log=False)      # logged once the copy is made
+        return verdict, ctx
 
     def _keep(self, verdict: Verdict, event: str, call: ToolCall, state: SessionState | None, log: bool = True) -> None:
         """Save the session and the log. The decision is already made: a failure here is reported, never raised."""

@@ -234,7 +234,7 @@ def uninstall_cmd(agents: tuple[str, ...]) -> None:
     if not agents:
         click.echo("\nIf you ran `roguestop install` inside other projects, run this in each of them too."
                    "\nThen remove the package: `pipx uninstall roguestop` or `uv tool uninstall roguestop`."
-                   f"\nYour log and settings stay in {home()}; delete that folder if you don't want them.")
+                   f"\nYour log, settings and any files saved for undo stay in {home()}; delete that folder if you don't want them.")
     if unreadable:
         sys.exit(1)
 
