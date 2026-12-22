@@ -282,6 +282,18 @@ It is a second chance, not a backup:
 * **Privacy:** copies are not encrypted and can hold secrets. Only your user account can read them, and they are never uploaded. Delete the `undo` folder to remove them.
 
 Turn it off with `undo: false` in your policy. A project's own policy file can't turn it off.
+## Leaving an agent running unattended
+
+A question stops the agent until someone answers. Turn on unattended mode and RogueStop refuses those calls instead, tells the agent why, and the agent carries on another way. What was allowed before is still allowed, and nothing gets looser.
+
+For one session, set a variable before you start your agent:
+
+```sh
+ROGUESTOP_UNATTENDED=1 claude                  # macOS and Linux
+$env:ROGUESTOP_UNATTENDED=1; claude            # PowerShell: lasts until you close the window
+```
+
+To have it always on, put `unattended: true` in your own policy (`~/.roguestop/policy.yaml`). A project's `.roguestop.yaml` can turn it on but not off. In the morning, `roguestop report` lists each refused call. Gemini CLI users: run `roguestop install gemini` (or `roguestop setup gemini`) again, so that Gemini passes the variable on.
 
 ## Policy
 

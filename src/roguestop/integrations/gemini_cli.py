@@ -21,7 +21,7 @@ from .hooks_base import (POST, PRE, PROMPT, SKIP, HookAdapter, HookEvent, HookRe
                          blocks, injection_warning, make_call, read_json, reason, write_json)
 
 HOOK_COMMAND = "roguestop hook gemini"
-_ENV_VARS = ("ROGUESTOP_HOME", "ROGUESTOP_POLICY")
+_ENV_VARS = ("ROGUESTOP_HOME", "ROGUESTOP_POLICY", "ROGUESTOP_UNATTENDED")
 
 
 def _result_text(resp: Any) -> Any:

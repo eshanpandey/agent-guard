@@ -117,7 +117,7 @@ def setup(keys: list[str] | None, user: bool, cwd: Path) -> list[tuple[Agent, st
 # -- uninstall ------------------------------------------------------------------
 
 _OURS = re.compile(r"^(roguestop|agentguard) hook ")
-_GEMINI_ENV = ("ROGUESTOP_HOME", "ROGUESTOP_POLICY")
+_GEMINI_ENV = ("ROGUESTOP_HOME", "ROGUESTOP_POLICY", "ROGUESTOP_UNATTENDED")
 
 
 def _is_ours(entry: object) -> bool:

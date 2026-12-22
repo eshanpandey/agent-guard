@@ -11,7 +11,7 @@ from . import overwrite
 from . import provenance as pv
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
-from .policy import Policy
+from .policy import Policy, unattended_env
 from .shell import real, without
 from .state import MemoryStateStore, SessionState
 
@@ -77,12 +77,16 @@ class Engine:
                 allow.apply(call, verdict)
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
-            if self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
-                try:
-                    from . import undo
-                    verdict.undo = undo.before(ctx)
-                except Exception as exc:  # no copy is better than no answer
-                    verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
+        if self.policy.unattended or unattended_env():
+            verdict.unattended = True
+            if verdict.decision == Decision.ASK:
+                verdict.decision, verdict.unanswered = Decision.BLOCK, True
+        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
+            try:
+                from . import undo
+                verdict.undo = undo.before(ctx)
+            except Exception as exc:  # no copy is better than no answer
+                verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
         self._update_state(state, ctx, findings)
         try:
             overwrite.before(ctx, d.is_shell(call))

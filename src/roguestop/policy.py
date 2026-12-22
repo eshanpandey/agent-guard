@@ -49,6 +49,7 @@ class Policy:
     allowed_email_domains: list[str] = field(default_factory=list)
     change_freeze: bool = False
     undo: bool = True
+    unattended: bool = False
     production_markers: list[str] = field(default_factory=list)
     window_seconds: int = 60
     max_calls_per_tool: int = 40
@@ -166,7 +167,7 @@ def _default_dict() -> dict[str, Any]:
 
 _LISTS = ("allowed_domains", "allowed_email_domains", "production_markers", "disabled_rules")
 _LIMITS = ("window_seconds", "max_calls_per_tool", "max_messages", "max_identical_calls")
-_KEYS = {"mode", "workspace", "change_freeze", "undo", "rate_limits", "custom_rules", "classifier", *_LISTS}
+_KEYS = {"mode", "workspace", "change_freeze", "undo", "unattended", "rate_limits", "custom_rules", "classifier", *_LISTS}
 
 
 def _custom_rule(raw: Any) -> CustomRule:
@@ -199,6 +200,10 @@ def _value(key: str, value: Any) -> Any:
     if key == "undo":
         if not isinstance(value, bool):
             raise ValueError(f"undo must be true or false, not {value!r}")
+        return value
+    if key == "unattended":
+        if not isinstance(value, bool):
+            raise ValueError(f"unattended must be true or false, not {value!r}")
         return value
     if key in _LISTS:
         items = [value] if isinstance(value, str) else (value or [])
@@ -263,7 +268,7 @@ def _tighten(base: dict[str, Any], data: dict[str, Any]) -> tuple[dict[str, Any]
             value = _value(key, value)
             if key == "mode":
                 ok = MODES.index(value) > MODES.index(base["mode"])
-            elif key in ("change_freeze", "undo"):
+            elif key in ("change_freeze", "undo", "unattended"):
                 ok = value
             elif key == "production_markers":
                 ok, value = set(value) >= set(base[key]), list(dict.fromkeys([*base[key], *value]))
@@ -295,6 +300,7 @@ def _policy(merged: dict[str, Any], warnings: list[str] | None = None) -> Policy
     limits = merged["rate_limits"]
     return Policy(
         mode=merged["mode"], workspace=merged.get("workspace"), change_freeze=merged["change_freeze"], undo=merged.get("undo", True),
+        unattended=merged.get("unattended", False),
         allowed_domains=merged["allowed_domains"], allowed_email_domains=merged["allowed_email_domains"],
         production_markers=merged["production_markers"], disabled_rules=set(merged["disabled_rules"]),
         custom_rules=list(merged.get("custom_rules") or []), classifier=merged.get("classifier"),
@@ -461,9 +467,17 @@ def load(path: str | os.PathLike[str] | None = None, search_from: str | None = N
             if refused:
                 warnings.append(f"{file} asks for changes that could weaken protection ({', '.join(refused)}), so that part is ignored. "
                                 "If you agree with it, run `roguestop trust` in that folder in your own terminal")
+        was_unattended = merged.get("unattended", False)
         merged = _merge(merged, data, problems)
+        if file == project and was_unattended:  # trusted or not, a project can't switch this off
+            merged["unattended"] = True
         warnings += _say(file, problems, "the rest of the policy still applies")
     return _policy(merged, warnings)
+
+
+def unattended_env() -> bool:
+    """ROGUESTOP_UNATTENDED=1 turns unattended mode on for one session. It can't turn off what a policy turned on."""
+    return os.environ.get("ROGUESTOP_UNATTENDED", "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
 def default_policy_text() -> str:
