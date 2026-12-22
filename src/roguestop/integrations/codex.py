@@ -29,6 +29,7 @@ HOOK_COMMAND = "roguestop hook codex"
 
 class CodexAdapter(HookAdapter):
     agent = "codex"
+    notice_field = "systemMessage"
     post_install_note = ("Codex runs only hooks you have trusted: start Codex, run /hooks and approve "
                          "the three RogueStop hooks.")
 

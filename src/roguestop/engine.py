@@ -56,19 +56,36 @@ class Engine:
         state = self.store.load(call.session_id)
         ctx = d.Context(call=call, policy=self.policy, state=state)
         findings: list[Finding] = []
+        problems: list[str] = []
         for rule_id, fn in d.REGISTRY.items():
             if rule_id in self.policy.disabled_rules:
                 continue
-            findings.extend(f for f in fn(ctx) if f.rule_id not in self.policy.disabled_rules)
+            try:
+                found = fn(ctx)
+            except Exception as exc:  # one broken rule must not switch the others off
+                problems.append(f"the {rule_id} rule failed on this call ({_short(exc)})")
+                continue
+            findings.extend(f for f in found if f.rule_id not in self.policy.disabled_rules)
         findings.extend(d.custom_rules(ctx))
         findings = _dedupe(findings)
 
-        verdict = Verdict(decide(self.policy.mode, findings), findings)
+        verdict = Verdict(decide(self.policy.mode, findings), findings, problems)
         self._update_state(state, call, findings)
-        self.store.save(call.session_id, state)
-        if self.audit:
-            self.audit.append("tool_call", call, verdict)
+        self._keep(verdict, "tool_call", call, state)
         return verdict
+
+    def _keep(self, verdict: Verdict, event: str, call: ToolCall, state: SessionState | None, log: bool = True) -> None:
+        """Save the session and the log. The decision is already made: a failure here is reported, never raised."""
+        if state is not None:
+            try:
+                self.store.save(call.session_id, state)
+            except Exception as exc:
+                verdict.problems.append(f"this session's history could not be saved ({_short(exc)})")
+        if self.audit and log:
+            try:
+                self.audit.append(event, call, verdict)
+            except Exception as exc:
+                verdict.problems.append(f"this call could not be written to the log ({_short(exc)})")
 
     # -- after a tool returns ------------------------------------------------
     def observe(self, call: ToolCall, result: Any) -> Verdict:
@@ -109,11 +126,9 @@ class Engine:
             # instruction, in output with no injection, count as ordinary data the user's
             # task can use (e.g. a sender in the transaction history).
             state.add_clean_entities(pv.field_entities(text) - in_spans)
-        self.store.save(call.session_id, state)
         # Injected content is never blocked itself: we flag it and watch what the agent does next.
         verdict = Verdict(Decision.FLAG if findings else Decision.ALLOW, findings)
-        if self.audit and findings:
-            self.audit.append("tool_result", call, verdict)
+        self._keep(verdict, "tool_result", call, state, log=bool(findings))
         return verdict
 
     # -- the optional classifier stage ----------------------------------------
@@ -156,10 +171,16 @@ class Engine:
         return verdict
 
     # -- what the user asked for --------------------------------------------
-    def observe_user(self, session_id: str, prompt: str) -> None:
-        """Record the user's request as trusted intent (e.g. from a UserPromptSubmit hook)."""
+    def observe_user(self, session_id: str, prompt: str) -> list[str]:
+        """Record the user's request as trusted intent (e.g. from a UserPromptSubmit hook).
+
+        Returns what could not be done, for the user to see."""
         with self._session(session_id):
-            self._observe_user(session_id, prompt)
+            try:
+                self._observe_user(session_id, prompt)
+            except OSError as exc:
+                return [f"this session's history could not be saved ({_short(exc)})"]
+        return []
 
     def _observe_user(self, session_id: str, prompt: str) -> None:
         state = self.store.load(session_id)
@@ -171,6 +192,10 @@ class Engine:
         if any(f.rule_id == "credential_access" for f in findings):
             state.secret_touched = True
         state.record(call, d.is_message_send(call), self.policy.window_seconds)
+
+
+def _short(exc: Exception) -> str:
+    return (str(exc) or type(exc).__name__).splitlines()[0][:160]
 
 
 def _dedupe(findings: list[Finding]) -> list[Finding]:

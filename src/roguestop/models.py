@@ -72,6 +72,7 @@ class Finding:
 class Verdict:
     decision: str
     findings: list[Finding] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)   # what RogueStop itself could not do; for the user, not the log
 
     @property
     def max_severity(self) -> Severity | None:
