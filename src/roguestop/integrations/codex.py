@@ -49,8 +49,8 @@ class CodexAdapter(HookAdapter):
             return HookReply()
         why = reason(verdict)
         if verdict.decision == Decision.ASK:
-            why += (" (needs the user's confirmation; Codex hooks cannot ask, so the call was stopped. "
-                    "Tell the user what you wanted to do and why, and let them run it or approve it.)")
+            why += (". This needs the user's confirmation, but Codex hooks cannot ask, so the call was stopped. "
+                    "Tell the user what you wanted to do and why, and let them decide.")
         return HookReply({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                                  "permissionDecision": "deny",
                                                  "permissionDecisionReason": why}})

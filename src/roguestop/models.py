@@ -72,22 +72,26 @@ class Finding:
 class Verdict:
     decision: str
     findings: list[Finding] = field(default_factory=list)
+    allow_code: str | None = None      # what the user can pass to `roguestop allow` (see allow.py)
+    allowed_by_user: bool = False      # would have asked, but the user had allowed this exact call
 
     @property
     def max_severity(self) -> Severity | None:
         return max((f.severity for f in self.findings), default=None)
 
-    def summary(self) -> str:
+    def summary(self, can_ask: bool = False) -> str:
         if not self.findings:
             return "no findings"
         top = sorted(self.findings, key=lambda f: f.severity, reverse=True)
-        return "; ".join(f"[{f.severity}] {f.rule_id}: {f.message}" for f in top)
+        from .allow import hint
+        return "; ".join(f"[{f.severity}] {f.rule_id}: {f.message}" for f in top) + hint(self, can_ask)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "decision": self.decision,
             "max_severity": str(self.max_severity) if self.max_severity is not None else None,
             "findings": [f.to_dict() for f in self.findings],
+            **({"allowed_by_user": True} if self.allowed_by_user else {}),
         }
 
 

@@ -6,6 +6,7 @@ import contextlib
 import threading
 from typing import Any
 
+from . import allow
 from . import detectors as d
 from . import provenance as pv
 from .audit import AuditLog
@@ -64,6 +65,9 @@ class Engine:
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings)
+        if self.audit:  # a real call, not a `roguestop check` or a replay
+            with contextlib.suppress(OSError, ValueError, TypeError):  # a problem here must leave the question standing
+                allow.apply(call, verdict)
         self._update_state(state, call, findings)
         self.store.save(call.session_id, state)
         if self.audit:
