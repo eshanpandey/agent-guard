@@ -167,6 +167,8 @@ def test_links_are_not_followed_and_modes_and_times_survive(tmp_path, person):
     ("cd sub && rm other.txt", ["sub/other.txt"]),
     ("rm *.txt", ["notes.txt", "other.txt"]),
     ("find . -name '*.txt' -delete", ["notes.txt", "other.txt", "sub/other.txt"]),
+    ("rm $(find . -name notes.txt)", ["notes.txt"]),
+    ('find sub -type f | while read f; do rm "$f"; done', ["sub/other.txt"]),
     ("bash -c 'rm -f notes.txt'", ["notes.txt"]),
     ("python3 -c \"import os; os.remove('notes.txt')\"", ["notes.txt"]),
 ])

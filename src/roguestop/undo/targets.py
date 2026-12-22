@@ -86,7 +86,7 @@ def _shell(out: Plan, changes: list[tuple], paths: Paths) -> None:
 
 def _delete(out: Plan, paths: Paths, spelled: str, cwd: str | None, recursive: bool) -> None:
     if spelled.endswith("/" + US):      # "whatever the search finds in there"
-        spelled = spelled[:-2] or "/"
+        spelled, recursive = spelled[:-2] or "/", True      # so copy all of it
     for p, follow in _expand(out, paths, spelled, cwd):
         # `rm dir` without -r fails and loses nothing. On Windows `del dir` empties it.
         if recursive or os.name == "nt" or os.path.islink(p) or not os.path.isdir(p):
