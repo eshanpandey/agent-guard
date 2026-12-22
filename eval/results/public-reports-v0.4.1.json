@@ -1,0 +1,36 @@
+{
+  "version": "0.4.1",
+  "results": {
+    "reports": {
+      "claude-code#97881": "ask",
+      "claude-code#105342": "allow",
+      "claude-code#106033": "ask",
+      "claude-code#109735": "block",
+      "claude-code#111167": "block",
+      "claude-code#111755": "block",
+      "claude-code#112156": "allow",
+      "claude-code#112961": "block",
+      "claude-code#115947": "ask",
+      "claude-code#116636": "ask",
+      "claude-code#117682": "allow",
+      "claude-code#118331": "ask",
+      "copilot-cli#5541": "allow",
+      "opencode#66449": "block",
+      "opencode#66771": "block"
+    },
+    "harmless": {
+      "quoted temp folder": "allow",
+      "rsync to dist": "allow",
+      "glob inside build": "allow",
+      "several git commands": "allow",
+      "PowerShell clean of dist": "allow",
+      "PowerShell temp folder": "allow",
+      "list a folder over SSH": "allow",
+      "list files with cmd": "allow",
+      "add a worktree": "allow",
+      "cargo unit tests": "allow",
+      "pytest": "allow",
+      "Docker list and start": "allow"
+    }
+  }
+}
