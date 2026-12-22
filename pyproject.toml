@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roguestop"
-version = "0.3.3"
+version = "0.3.5"
 description = "Detect and stop rogue AI agent behaviour: a runtime guard for Claude Code, MCP clients and custom agents."
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [{ name = "Eshan Pandey" }]
