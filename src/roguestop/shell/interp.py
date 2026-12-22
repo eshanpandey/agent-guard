@@ -16,6 +16,7 @@ import os
 import posixpath
 import re
 from dataclasses import dataclass, field, replace
+from typing import Callable
 
 from . import downloads as dl
 from . import marks as mk
@@ -42,6 +43,7 @@ class Hit:
     rule: str = "destructive_command"
     guess: bool = False      # rests on text that is only known at run time
     path: str = ""           # the downloaded file that is being run
+    checked: bool = False    # looked at the files themselves, so it counts even from a script on disk
 
 
 @dataclass
@@ -98,10 +100,22 @@ class Shell:
         self.web_calls = 0
         self.listed: set[str] = set()       # what `Get-ChildItem -Recurse` printed: stands for everything below a folder
         self.ran = 0                        # programs looked at
+        self.from_disk = False              # following a script that was already there
+        self.git_answers: dict[tuple, list | None] = {}
+        self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
 
     def env(self) -> Env:
         return Env(cwds=[self.paths.cwd])
+
+    def ask_git(self, fn: Callable[..., list | None], folder: str, *what: tuple | bool) -> list | None:
+        """One look per question, and only a few per command: a hook must stay quick."""
+        key = (fn.__name__, folder, *what)
+        if key not in self.git_answers:
+            if len(self.git_answers) >= 6:
+                return None
+            self.git_answers[key] = fn(folder, *(list(w) if isinstance(w, tuple) else w for w in what))
+        return self.git_answers[key]
 
     # -- entry points -------------------------------------------------------------
     def check(self, text: str, powershell: bool = False) -> list[Hit]:
@@ -159,8 +173,9 @@ class Shell:
         if self.steps > MAX_STEPS:
             raise TooComplex("steps")
 
-    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command", path: str = "") -> None:
-        self.hits.append(Hit(severity, message, rule, guess, path))
+    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command", path: str = "",
+            checked: bool = False) -> None:
+        self.hits.append(Hit(severity, message, rule, guess, path, checked))
 
     # -- lists, pipelines, compounds ----------------------------------------------
     def seq(self, seq: Seq, env: Env, stdin: str) -> str:
@@ -256,6 +271,11 @@ class Shell:
     def write(self, target: str, env: Env) -> None:
         self.acts = self.acts or plain(target) not in ("/dev/null", "/dev/stdout", "/dev/stderr")
         self.cred_text.append(show(target))
+        if not env.remote and not unknown(target) and len(self.created) < 50:
+            for cwd in env.cwds:
+                full = self.paths.resolve(plain(target), cwd)
+                if full and not os.path.lexists(real(full)):
+                    self.created.append(real(full))
         for cwd in env.cwds:
             if v := self.paths.write(target, cwd):
                 self.hit(v[0], f"{v[1]} ({show(target)})")
@@ -606,6 +626,7 @@ class Shell:
         kind = kind or next((k for k in ("python", "node", "ruby", "perl", "php") if k in shebang), "sh")
         kept, self.hits = self.hits, []
         steps, uncalled = self.steps, dict(self.uncalled)
+        outer, self.from_disk = self.from_disk, self.from_disk or disk
         try:
             inner = env.fork(args=[name] + args, calls=env.calls + 1, vars={})
             if env.calls > 6:
@@ -618,10 +639,10 @@ class Shell:
                 out = UQ
             found = self.hits
         finally:
-            self.hits = kept
+            self.hits, self.from_disk = kept, outer
         if disk:        # a long but ordinary script must not use up the budget for the command itself
             self.steps, self.uncalled = steps, uncalled
-        self.hits.extend(h for h in found if not disk or (h.severity == "critical" and not h.guess))
+        self.hits.extend(h for h in found if not disk or h.checked or (h.severity == "critical" and not h.guess))
         return out
 
 

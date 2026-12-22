@@ -28,6 +28,7 @@ class Analysis:
     read_only: bool = False  # it only looks at files or the git history on this machine
     downloads: list[str] = field(default_factory=list)     # files from the internet, after this command
     ran_downloads: list[str] = field(default_factory=list)  # those of them this command runs
+    created: list[str] = field(default_factory=list)     # files a redirect would make new
 
 
 def analyse_sql(text: str, workspace: str, cwd: str) -> list[Hit]:
@@ -63,4 +64,4 @@ def analyse(command: str, workspace: str, cwd: str, powershell: bool = False,
     except Exception:  # a bug here must not switch the guard off: keep what was found and use the text patterns too
         complete = False
     return Analysis(shell.hits, "\n".join(shell.cred_text), complete, shell.uploads, shell.web_calls, complete and bool(shell.ran) and not shell.acts,
-                    sorted(shell.downloads)[-MAX_KEPT:], [h.path for h in shell.hits if h.path])
+                    sorted(shell.downloads)[-MAX_KEPT:], [h.path for h in shell.hits if h.path], shell.created)
