@@ -13,9 +13,8 @@ from typing import TYPE_CHECKING
 from . import code as code_rules
 from .git import run_git
 from .interp import Env, decode, printf
-from .marks import GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
+from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
-from .paths import posix
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
 from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
 
@@ -261,7 +260,7 @@ def rm(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     """PowerShell and cmd deletes: `Remove-Item -Recurse C:\\x`, `rd /s /q C:\\x`."""
     switches = [a.lower() for a in args if re.fullmatch(r"-[A-Za-z]+|/[a-zA-Z]", a)]
-    targets = [a for a in args if a.lower() not in switches] or [ln for ln in stdin.split("\n") if ln]
+    targets = [t for a in args if a.lower() not in switches for t in a.split(COMMA) if t] or [ln for ln in stdin.split("\n") if ln]
     if any("-whatif".startswith(s) and len(s) > 2 for s in switches):
         return ""
     recursive = any(s == "/s" or (len(s) > 1 and "-recurse".startswith(s)) for s in switches)
@@ -279,6 +278,79 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
             sh.hit("critical", f"Recursively deletes a whole drive ({show(t)})")
             continue
         judge_delete(sh, env, t, recursive)
+    return ""
+
+
+_PS_SWITCHES = ("force", "recurse", "append", "nonewline", "noclobber", "passthru", "whatif", "confirm", "verbose", "asbytestream", "container", "usetransaction")
+_PS_TARGETS = ("path", "literalpath", "filepath", "pspath", "lp", "destination", "newname", "name", "value", "inputobject")
+
+
+def cmdlet(args: list[str], *order: str) -> tuple[dict[str, list[str]], bool]:
+    """A cmdlet's arguments by name, e.g. {"path": [...]}, and whether `-WhatIf` is on. `order`: the names of the unnamed ones."""
+    named: dict[str, list[str]] = {}
+    loose: list[str] = []
+    dry = False
+    it = iter(args)
+    for a in it:
+        m = re.fullmatch(r"-([A-Za-z]+)(?::(.*))?", plain(a), re.S)
+        if not m:
+            loose.append(a)
+            continue
+        key, value = m.group(1).lower(), m.group(2)
+        if any(s.startswith(key) for s in _PS_SWITCHES) and key not in ("p", "pa", "n", "c", "v"):
+            dry = dry or (len(key) > 1 and "whatif".startswith(key) and value != "$false")
+            continue
+        full = next((t for t in _PS_TARGETS if t.startswith(key)), key)
+        value = next(it, "") if value is None else value
+        named.setdefault("path" if full in ("literalpath", "filepath", "pspath", "lp") else full, []).extend(value.split(COMMA))
+    # `Set-Content a, b text`: a comma joins what follows to the same argument.
+    groups: list[list[str]] = []
+    joined = False
+    for a in loose:
+        parts = [p for p in a.split(COMMA) if p]
+        if (joined or a[:1] == COMMA) and groups:
+            groups[-1].extend(parts)
+        else:
+            groups.append(parts)
+        joined = a[-1:] == COMMA
+    for name in order:
+        if name not in named and groups:
+            named[name] = groups.pop(0)
+    return named, dry
+
+
+@handler("set-content", "add-content", "clear-content", "out-file", "tee-object", "new-item", "sc", "ac", "clc", "ni")
+def write_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """PowerShell cmdlets that create, fill or empty a file."""
+    named, dry = cmdlet(args, "path", "value")
+    if name in ("new-item", "ni") and "name" in named:
+        named["path"] = [f"{p}/{n}" for p in named.get("path") or ["."] for n in named["name"]]
+    for target in [] if dry else named.get("path", []):
+        sh.write(target, env)
+    text = " ".join(plain(v) for v in named.get("value", [])) or stdin
+    if not dry and name in ("set-content", "sc", "out-file", "tee-object"):
+        sh.save([(t, False) for t in named.get("path", [])], text, env)
+    return stdin if name == "tee-object" else ""
+
+
+@handler("copy-item", "cpi", "copy", "move-item", "mi", "move", "rename-item", "rni", "ren", "rename")
+def move_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Copies, moves and renames in PowerShell and cmd."""
+    named, dry = cmdlet([a for a in args if not re.fullmatch(r"/-?[A-Za-z]", a)], "path", "destination")
+    sources = named.get("path") or [ln for ln in stdin.split("\n") if ln]
+    dest = (named.get("destination") or [None])[0]
+    if dry:
+        return ""
+    if name in ("rename-item", "rni", "ren", "rename"):      # the new name is in the same folder
+        new = plain((named.get("newname") or [dest or ""])[0])
+        for s in sources:
+            folder = re.match(r"(?s)(?:.*[/\\])?", s).group(0)
+            judge_move(sh, env, [s], folder + new if new and not unknown(new) else None)
+    elif name in ("copy-item", "cpi", "copy"):
+        for s in sources[:1] if dest else []:
+            cp(sh, "cp", [s, dest], env, stdin)
+    else:
+        judge_move(sh, env, sources, dest)
     return ""
 
 
@@ -1087,7 +1159,7 @@ def data_program(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) 
             return "\n".join(f or UQ for f in full) + "\n"
         return (path.rstrip("/").rpartition("/")[0] or ("/" if path.startswith("/") else ".")) + "\n" if name == "dirname" else path + "\n"
     if name == "ls":
-        dirs = [posix(o).rstrip("/") + "/" for o in ops if not any(g in o for g in GLOBS) and "-d" not in opts]
+        dirs = [sh.paths.posix(o).rstrip("/") + "/" for o in ops if not any(g in o for g in GLOBS) and "-d" not in opts]
         return ((dirs[0] if len(dirs) > 1 else "") + US + "\n") if dirs or not ops else "\n".join(ops) + "\n"
     if name in FILTERS:
         if name in ("grep", "egrep", "fgrep", "rg") and any(re.fullmatch(r"-\w*[lL]\w*|--files-with-matches|--files", o) for o in opts):

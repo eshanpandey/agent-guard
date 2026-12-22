@@ -126,23 +126,34 @@ def _hash(prev: str, body: dict[str, Any]) -> str:
     return hashlib.sha256((prev + canonical).encode()).hexdigest()
 
 
+def _try_lock(fd: int) -> bool:
+    """Take the lock if nobody holds it. Closing the file, or the process ending, lets it go."""
+    if os.name == "nt":
+        import msvcrt
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except PermissionError:
+            return False
+        return True
+    import fcntl
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
 @contextmanager
 def _locked(path: Path) -> Iterator[None]:
     """Hold a file lock. After a short wait, or if locking is impossible, go on without it."""
     fd = None
     try:
         fd = _private(path.with_suffix(path.suffix + ".lock"), os.O_WRONLY | os.O_APPEND)
-        import fcntl
         deadline = time.monotonic() + _LOCK_WAIT
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() > deadline:
-                    break
-                time.sleep(0.01)
-    except (ImportError, OSError):  # Windows, or a folder that can't be written: best effort
+        while not _try_lock(fd) and time.monotonic() <= deadline:
+            time.sleep(0.01)
+    except (ImportError, OSError):  # a folder that can't be written, or a system without file locks: best effort
         pass
     try:
         yield

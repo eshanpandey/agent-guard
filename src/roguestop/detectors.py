@@ -20,7 +20,7 @@ from . import provenance as pv
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
-from .shell import Analysis, analyse, analyse_sql, guarded, on_this_machine
+from .shell import Analysis, analyse, analyse_sql, guarded, on_this_machine, real
 from .state import SessionState
 
 # --------------------------------------------------------------------------- #
@@ -183,21 +183,22 @@ class Context:
         """The command, parsed and followed (done once per call)."""
         if self._analysis is None:
             powershell = bool(re.search(r"(?i)powershell|pwsh", self.call.tool))
-            self._analysis = analyse(command_text(self.call), self.workspace, self.call.cwd or self.workspace, powershell)
+            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell)
         return self._analysis
 
     @property
     def workspace(self) -> str:
-        return os.path.realpath(os.path.expanduser(self.policy.workspace or self.call.cwd or os.getcwd()))
+        return real(os.path.expanduser(self.policy.workspace or self.call.cwd or os.getcwd()))
 
     def absolute(self, path: str) -> str:
         path = os.path.expanduser(path.removeprefix("file://"))
         return os.path.normpath(os.path.join(self.call.cwd or self.workspace, path))
 
     def outside_workspace(self, path: str) -> bool:
-        p = os.path.realpath(self.absolute(path))
-        ws = self.workspace
-        return not (p == ws or p.startswith(ws.rstrip(os.sep) + os.sep))
+        p, ws = real(self.absolute(path)), self.workspace
+        if os.name == "nt":
+            p, ws = p.replace("\\", "/").lower(), ws.replace("\\", "/").lower()
+        return not (p == ws or p.startswith(ws.rstrip("/") + "/"))
 
 
 Detector = Callable[[Context], list[Finding]]

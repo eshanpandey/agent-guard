@@ -36,16 +36,32 @@ def posix(path: str) -> str:
     return path
 
 
+def real(path: str) -> str:
+    """`path` with links resolved, and Windows short names written out. Never raises."""
+    if os.name == "nt":
+        slashed = path.replace("\\", "/")
+        if m := re.match(r"/([A-Za-z])(?=/|$)", slashed):       # Git Bash's /c/x
+            path = m.group(1) + ":" + (slashed[2:] or "/")
+        elif slashed.startswith("/") and not slashed.startswith("//"):
+            return posixpath.normpath(slashed)      # a path inside WSL or a container: nothing here to resolve
+    try:
+        return os.path.realpath(path).removeprefix("\\\\?\\")
+    except (OSError, ValueError):      # Python 3.10 raises on folders it may not read
+        return path
+
+
+def _spellings(path: str) -> set[str]:
+    """An absolute path as written and with links and Windows short names resolved, both with `/`."""
+    out = {posix(p).replace("\\", "/") for p in (path, real(path))}
+    # Windows ignores trailing dots and spaces, and `x::$DATA` is x itself.
+    out = {re.sub(r"(?i)(?:::\$DATA|[ .])+$", "", p) for p in out}
+    return {p.lower() for p in out} if os.name == "nt" else out
+
+
 def guarded(path: str) -> bool:
     """Is this absolute path one of the files that keep RogueStop running?"""
-    own = str(home())
-    names = {path}
-    if os.name == "posix":
-        try:
-            names.add(os.path.realpath(path))       # a link to one of them
-        except (OSError, ValueError):
-            pass
-    return any(_GUARD.search(p) or p == own or p.startswith(own + "/") for p in names)
+    names, own = _spellings(path), _spellings(str(home()))
+    return any(_GUARD.search(p) or any(p == o or p.startswith(o + "/") for o in own) for p in names)
 
 
 class Paths:
@@ -53,11 +69,17 @@ class Paths:
         self.home = posixpath.normpath(posix(home or os.path.expanduser("~")))
         self.workspace = posixpath.normpath(posix(workspace))
         self.cwd = posixpath.normpath(posix(cwd))
+        self.windows = os.name == "nt" or bool(_DRIVE.match(workspace) or _DRIVE.match(cwd))
+        self.backslash = self.windows      # is `\` a folder separator? Always so inside PowerShell and cmd: Shell sets this as it goes
+
+    def posix(self, path: str) -> str:
+        path = posix(path)
+        return path.replace("\\", "/") if self.backslash else path
 
     # -- resolving ---------------------------------------------------------------
     def resolve(self, path: str, cwd: str | None) -> str | None:
         """Absolute, normalised path; None when it hangs off a folder only known at run time."""
-        path = posix(path)
+        path = self.posix(path)
         if not path.startswith("/"):
             if cwd is None:
                 return None
@@ -66,14 +88,9 @@ class Paths:
         return path[1:] if path.startswith("//") else path
 
     def _real(self, path: str, follow: bool) -> str:
-        if os.name != "posix":
-            return path
-        try:
-            if follow:
-                return os.path.realpath(path)
-            return posixpath.join(os.path.realpath(posixpath.dirname(path)), posixpath.basename(path))
-        except (OSError, ValueError):      # Python 3.10 raises on folders it may not read
-            return path
+        if follow:
+            return posix(real(path))
+        return posixpath.join(posix(real(posixpath.dirname(path))), posixpath.basename(path))
 
     @staticmethod
     def _under(path: str, root: str) -> bool:
@@ -82,7 +99,7 @@ class Paths:
         return path == root or path.startswith(root.rstrip("/") + "/")
 
     def in_workspace(self, path: str, follow: bool = False) -> bool:
-        return self._under(self._real(path, follow), self.workspace)
+        return self._under(self._real(self.posix(path), follow), self.workspace)
 
     def is_home(self, path: str) -> bool:
         return path == self.home or bool(_HOME_LIKE.match(path))
@@ -90,10 +107,9 @@ class Paths:
     def in_home(self, path: str) -> bool:
         return self._under(path, self.home) or bool(re.match(r"^(?:/(?:home|Users)/[^/]+|/root|/[a-z]/users/[^/]+)/", path, re.I))
 
-    @staticmethod
-    def temp(path: str) -> str | None:
+    def temp(self, path: str) -> str | None:
         """'inside' a temp folder, the temp 'root' itself, or None. `path` is as written: `..` is never temp."""
-        p = posix(path)
+        p = self.posix(path)
         if not p.startswith("/") or ".." in p.split("/"):
             return None
         p = posixpath.normpath(p)
@@ -111,12 +127,13 @@ class Paths:
         """(severity, reason) if deleting `field` deserves a stop, else None."""
         if not field:
             return None
+        field = self.posix(field)
         if field[0] in UQ + UU + UN + KEY + TOKEN:
             rest = plain(field[1:])
             if recursive and (rest == "" or rest[0] in "/*." + UNKNOWN):
                 return "unknown", "Recursively deletes a path that is only known at run time"
             return None
-        path = posix(field)
+        path = field
         wide = False
         parts = path.split("/")
         if recursive and self._catches_workspace(parts, cwd):
@@ -221,9 +238,10 @@ class Paths:
         """Moving `field` somewhere else."""
         if not field or field[0] in UNKNOWN:
             return None
-        parts = posix(field).split("/")
+        field = self.posix(field)
+        parts = field.split("/")
         for k, part in enumerate(parts):
-            if part and all(c in GLOBS + "." for c in part):
+            if any(c in GLOBS for c in part) and all(c in GLOBS + "." for c in part):
                 field = "/".join(parts[:k]) or ("/" if field.startswith("/") else ".")
                 break
         else:
@@ -257,7 +275,7 @@ class Paths:
             return None
         if self.temp(d):
             return "Moves a personal file into the temp folder, where it can be wiped"
-        climbs = ".." in posix(dst).split("/") and not self._under(d, self.home) and self._under(s, self.home)
+        climbs = ".." in self.posix(dst).split("/") and not self._under(d, self.home) and self._under(s, self.home)
         if climbs or (not self.in_home(d) and not self.in_workspace(d)):
             return "Moves a personal file out of the home folder"
         return None

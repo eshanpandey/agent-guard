@@ -463,4 +463,4 @@ def load(path: str | os.PathLike[str] | None = None, search_from: str | None = N
 
 
 def default_policy_text() -> str:
-    return resources.files("roguestop").joinpath("default_policy.yaml").read_text()
+    return resources.files("roguestop").joinpath("default_policy.yaml").read_text(encoding="utf-8")

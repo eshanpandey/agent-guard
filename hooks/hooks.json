@@ -4,7 +4,7 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\" || exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\"", "timeout": 10}
+          {"type": "command", "command": "for p in python3 python py; do out=$(\"$p\" \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\") && { [ -z \"$out\" ] || printf '%s\\n' \"$out\"; exit 0; }; done; echo '{\"systemMessage\": \"RogueStop is NOT protecting this session: no working Python was found. Install Python 3.10 or newer, check that `python --version` works, then restart Claude Code.\"}'", "timeout": 10}
         ]
       }
     ],
@@ -12,7 +12,7 @@
       {
         "matcher": "*",
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\" || exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\"", "timeout": 10}
+          {"type": "command", "command": "for p in python3 python py; do out=$(\"$p\" \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\") && { [ -z \"$out\" ] || printf '%s\\n' \"$out\"; exit 0; }; done; echo 'RogueStop did not check this: no working Python was found.' >&2; exit 1", "timeout": 10}
         ]
       }
     ],
@@ -20,7 +20,7 @@
       {
         "matcher": "*",
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 && exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\" || exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\"", "timeout": 10}
+          {"type": "command", "command": "for p in python3 python py; do out=$(\"$p\" \"${CLAUDE_PLUGIN_ROOT}/hooks/roguestop_hook.py\") && { [ -z \"$out\" ] || printf '%s\\n' \"$out\"; exit 0; }; done; echo 'RogueStop did not check this: no working Python was found.' >&2; exit 1", "timeout": 10}
         ]
       }
     ]

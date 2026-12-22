@@ -14,6 +14,7 @@ from .engine import Engine
 from .models import Decision, Severity, ToolCall
 from .policy import default_policy_text, load as load_policy, review_and_trust
 from .report import OWASP_AGENTIC, RULES, build, describe_args, render
+from .textio import utf8_stdio
 
 _COLORS = {"allow": "green", "flag": "yellow", "ask": "magenta", "block": "red"}
 _SEV_COLORS = {"info": "white", "low": "cyan", "medium": "yellow", "high": "magenta", "critical": "red"}
@@ -23,6 +24,7 @@ _SEV_COLORS = {"info": "white", "low": "cyan", "medium": "yellow", "high": "mage
 @click.version_option(__version__, prog_name="roguestop")
 def main() -> None:
     """RogueStop: detect and stop rogue AI agent behaviour."""
+    utf8_stdio()
 
 
 _SHELL_TOOLS = {"bash", "shell", "powershell"}
@@ -435,7 +437,7 @@ def init(force: bool) -> None:
     target = Path.cwd() / ".roguestop.yaml"
     if target.exists() and not force:
         raise click.ClickException(f"{target} exists; use --force to overwrite")
-    target.write_text(default_policy_text())
+    target.write_text(default_policy_text(), encoding="utf-8")
     click.echo(f"Wrote {target}")
 
 

@@ -10,11 +10,11 @@ from dataclasses import dataclass, field
 
 from .interp import Hit, Shell, TooComplex
 from .parser import Unterminated
-from .paths import Paths, guarded
+from .paths import Paths, guarded, real
 from .programs import sql_rules
 from .secrets import on_this_machine
 
-__all__ = ["Analysis", "Hit", "Paths", "analyse", "analyse_sql", "guarded", "on_this_machine"]
+__all__ = ["Analysis", "Hit", "Paths", "analyse", "analyse_sql", "guarded", "on_this_machine", "real"]
 
 
 @dataclass

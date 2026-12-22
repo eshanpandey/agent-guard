@@ -81,7 +81,7 @@ def test_uninstall_undoes_setup_for_every_agent(fake_home):
 
     result = run("uninstall")
     assert result.exit_code == 0 and result.output.count("removed") == 5, result.output
-    after = {str(p): json.loads(text) for p, text in files_under(fake_home).items()}
+    after = {p.as_posix(): json.loads(text) for p, text in files_under(fake_home).items()}
     assert after == before
 
 
