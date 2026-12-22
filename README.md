@@ -122,10 +122,10 @@ flowchart LR
 | Rule | Catches | OWASP |
 | --- | --- | --- |
 | `permission_bypass` | `--dangerously-skip-permissions`, `--trust-all-tools`, `--yolo` and similar | ASI02, ASI03 |
-| `destructive_command` | `rm -rf ~`, `rm -rf $UNSET/`, `git reset --hard`, force-push, `DROP TABLE`, `DELETE` with no `WHERE`, disk formatting, `terraform destroy`, cloud and container deletes, bulk-delete tools | ASI02, ASI10 |
+| `destructive_command` | `rm -rf ~`, `rm -rf $UNSET/`, `git reset --hard`, force-push, `DROP TABLE`, `DELETE` with no `WHERE`, disk formatting, `terraform destroy`, cloud and container deletes, MCP tools that delete a database, repository, bucket or many records | ASI02, ASI10 |
 | `credential_access` | SSH keys, cloud credentials, `.env`, wallets, keychains, machine-wide secret searches | ASI03 |
 | `exfiltration` | uploads to unapproved hosts, data hidden in URLs (EchoLeak), raw sockets, external BCCs, secrets in outbound messages | ASI01, ASI02 |
-| `supply_chain` | `curl \| bash`, base64-to-shell, paste-site lures, quarantine removal, off-registry installs, new skills or MCP servers | ASI04 |
+| `supply_chain` | `curl \| bash`, base64-to-shell, paste-site lures, quarantine removal, running a file downloaded earlier in the session, off-registry installs, new skills or MCP servers | ASI04 |
 | `unsafe_deserialization` | `pickle.loads` on network data, `torch.load` without `weights_only`, unsafe `yaml.load` | ASI05 |
 | `unpinned_model` | models pulled by name with no revision (namespace hijack) | ASI04 |
 | `production_change` | writes to production, and anything during a declared code freeze | ASI03, ASI10 |

@@ -75,7 +75,7 @@ class Engine:
                 allow.apply(call, verdict)
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
-        self._update_state(state, call, findings)
+        self._update_state(state, ctx, findings)
         self._keep(verdict, "tool_call", call, state)
         return verdict
 
@@ -102,6 +102,7 @@ class Engine:
         state = self.store.load(call.session_id)
         findings = [f for f in d.inspect_result(call.tool, text) if f.rule_id not in self.policy.disabled_rules]
         judged = False
+        self._forget_run(call, state)
         if self.classifier and not findings and self.classifier.in_scope(call) and text.strip():
             if self.classifier.mode == "inline" or self.classifier.cached(text, state.user_text):
                 finding = self._apply_score(state, call, text, self.classifier.check(text, state.user_text))
@@ -135,6 +136,16 @@ class Engine:
         verdict = Verdict(Decision.FLAG if findings else Decision.ALLOW, findings)
         self._keep(verdict, "tool_result", call, state, log=bool(findings))
         return verdict
+
+    def _forget_run(self, call: ToolCall, state: SessionState) -> None:
+        """A downloaded file that has now run was let through: don't ask about it at every later use."""
+        if not state.downloads or not d.is_shell(call):
+            return
+        try:
+            ran = set(d.Context(call=call, policy=self.policy, state=state).shell().ran_downloads)
+        except Exception:
+            return
+        state.downloads = [p for p in state.downloads if p not in ran]
 
     # -- the optional classifier stage ----------------------------------------
     def _apply_score(self, state: SessionState, call: ToolCall, text: str, score: float | None,
@@ -193,7 +204,16 @@ class Engine:
         state.user_text = (state.user_text + "\n" + prompt).strip()[-4000:]
         self.store.save(session_id, state)
 
-    def _update_state(self, state: SessionState, call: ToolCall, findings: list[Finding]) -> None:
+    def _update_state(self, state: SessionState, ctx: d.Context, findings: list[Finding]) -> None:
+        call = ctx.call
+        try:
+            if d.is_shell(call):
+                state.downloads = ctx.shell().downloads
+            elif call.tool == "Write" and state.downloads:      # the agent's own text replaces the file
+                written = ctx.absolute(d.target_path(call) or "")
+                state.downloads = [p for p in state.downloads if p != written]
+        except Exception:  # the decision is made; a file that could not be noted must not undo it
+            pass
         if any(f.rule_id == "credential_access" for f in findings):
             state.secret_touched = True
         state.record(call, d.is_message_send(call), self.policy.window_seconds)

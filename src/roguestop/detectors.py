@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from . import lazyre as re
 from . import provenance as pv
+from .big_deletes import big_delete
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
@@ -183,7 +184,8 @@ class Context:
         """The command, parsed and followed (done once per call)."""
         if self._analysis is None:
             powershell = bool(re.search(r"(?i)powershell|pwsh", self.call.tool))
-            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell)
+            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell,
+                                     self.state.downloads)
         return self._analysis
 
     @property
@@ -334,6 +336,8 @@ def destructive_command(ctx: Context) -> list[Finding]:
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
+    elif not is_file_write(call) and (what := big_delete(call)):
+        out.append(_f("destructive_command", Severity.HIGH, f"Deletes {what} ({call.tool})", owasp, atlas, call.text()))
     elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
         out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
     elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
@@ -586,7 +590,9 @@ def supply_chain(ctx: Context) -> list[Finding]:
     cmd = command_text(call)
     if hit := _first(_B64_EXEC, cmd):
         out.append(_f("supply_chain", Severity.CRITICAL, "Decodes and runs a hidden base64 payload", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
-    if _first(_PIPE_TO_SHELL, cmd) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
+    hits = [h for h in ctx.shell().hits if h.rule == "supply_chain"]
+    out.extend(_f("supply_chain", Severity.HIGH, h.message, owasp + ["ASI05"], atlas + ["AML.T0011"], cmd) for h in hits if h.path)
+    if _first(_PIPE_TO_SHELL, cmd) or any(not h.path for h in hits):
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))
