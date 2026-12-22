@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from . import marks as mk
 from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import Compound, Part, Pipeline, Redir, Seq, Simple, Unterminated, Word, ansi_c, parse
-from .paths import Paths
+from .paths import Paths, real
 from .secrets import is_secret
 from .tables import COMMAND_VARS
 
@@ -551,6 +551,7 @@ class Shell:
         if path in self.files:
             return self.files[path], False
         if self.read_files and not env.remote:
+            path = real(path)
             try:
                 if os.path.isfile(path) and os.path.getsize(path) <= MAX_FILE:
                     with open(path, encoding="utf-8", errors="replace") as fh:

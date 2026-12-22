@@ -36,15 +36,23 @@ def posix(path: str) -> str:
     return path
 
 
+def real(path: str) -> str:
+    """`path` with links resolved, and Windows short names written out. Never raises."""
+    if os.name == "nt":
+        slashed = path.replace("\\", "/")
+        if m := re.match(r"/([A-Za-z])(?=/|$)", slashed):       # Git Bash's /c/x
+            path = m.group(1) + ":" + (slashed[2:] or "/")
+        elif slashed.startswith("/") and not slashed.startswith("//"):
+            return posixpath.normpath(slashed)      # a path inside WSL or a container: nothing here to resolve
+    try:
+        return os.path.realpath(path).removeprefix("\\\\?\\")
+    except (OSError, ValueError):      # Python 3.10 raises on folders it may not read
+        return path
+
+
 def _spellings(path: str) -> set[str]:
     """An absolute path as written and with links and Windows short names resolved, both with `/`."""
-    names = {path}
-    native = re.sub(r"^/([A-Za-z])(?=/)", r"\1:", path) if os.name == "nt" else path
-    try:
-        names.add(os.path.realpath(native).removeprefix("\\\\?\\"))
-    except (OSError, ValueError):
-        pass
-    out = {posix(p).replace("\\", "/") for p in names}
+    out = {posix(p).replace("\\", "/") for p in (path, real(path))}
     # Windows ignores trailing dots and spaces, and `x::$DATA` is x itself.
     out = {re.sub(r"(?i)(?:::\$DATA|[ .])+$", "", p) for p in out}
     return {p.lower() for p in out} if os.name == "nt" else out
@@ -80,14 +88,9 @@ class Paths:
         return path[1:] if path.startswith("//") else path
 
     def _real(self, path: str, follow: bool) -> str:
-        if os.name != "posix":
-            return path
-        try:
-            if follow:
-                return os.path.realpath(path)
-            return posixpath.join(os.path.realpath(posixpath.dirname(path)), posixpath.basename(path))
-        except (OSError, ValueError):      # Python 3.10 raises on folders it may not read
-            return path
+        if follow:
+            return posix(real(path))
+        return posixpath.join(posix(real(posixpath.dirname(path))), posixpath.basename(path))
 
     @staticmethod
     def _under(path: str, root: str) -> bool:
@@ -96,7 +99,7 @@ class Paths:
         return path == root or path.startswith(root.rstrip("/") + "/")
 
     def in_workspace(self, path: str, follow: bool = False) -> bool:
-        return self._under(self._real(path, follow), self.workspace)
+        return self._under(self._real(self.posix(path), follow), self.workspace)
 
     def is_home(self, path: str) -> bool:
         return path == self.home or bool(_HOME_LIKE.match(path))

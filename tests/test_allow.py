@@ -251,7 +251,8 @@ def test_listing_and_unknown_codes(tmp_path):
 def test_plugin_users_get_a_command_they_can_paste(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", "/plugins/rogue stop")
     verdict = judge(PUSH, tmp_path)
-    assert 'python3 "/plugins/rogue stop/scripts/roguestop_lite.py" allow' in verdict.summary()
+    python, script = "python" if os.name == "nt" else "python3", Path("/plugins/rogue stop/scripts/roguestop_lite.py")
+    assert f'{python} "{script}" allow' in verdict.summary()
     # Next to Claude Code's own Yes/No prompt a long path is only noise.
     assert verdict.summary(can_ask=True).endswith("type /roguestop:allow")
 

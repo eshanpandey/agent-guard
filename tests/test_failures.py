@@ -75,6 +75,7 @@ def test_other_agents_show_problems(name, tmp_path):
     assert "gaurd" in get(name).handle(event).stdout["systemMessage"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no owner/group/other modes; files in the user folder are already private")
 def test_files_are_private():
     old = os.umask(0)
     try:
@@ -85,6 +86,7 @@ def test_files_are_private():
         assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0, path
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no owner/group/other modes; files in the user folder are already private")
 def test_a_log_readable_by_others_is_tightened(tmp_path):
     log = AuditLog(tmp_path / "ag" / "audit.jsonl")
     log.path.parent.mkdir()

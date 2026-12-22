@@ -53,6 +53,19 @@ def test_a_backslash_is_part_of_the_name_elsewhere():
         assert decide("Bash", r"rm -rf 'a\..\..\b'") == "allow"
 
 
+def test_a_project_reached_through_a_link(tmp_path):
+    """Also what a Windows short name (RUNNER~1) or a junction looks like: two names for one folder."""
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    folder = str(tmp_path / "link")
+
+    def judged(command):
+        return Engine(from_dict({}), MemoryStateStore()).evaluate(ToolCall("Bash", {"command": command}, cwd=folder)).decision
+    assert judged("rm -rf build") == "allow"
+    assert judged("rm -rf .") == "block"
+    assert judged(f'rm -rf "{folder}/build"') == "allow"
+
+
 # -- RogueStop's own files -----------------------------------------------------------
 
 GUARD_FILES = [r"C:\Users\me\.roguestop\policy.yaml", r"C:\Users\me\.claude\settings.json", r".claude\settings.json", r"src\..\.roguestop.yaml",
