@@ -26,10 +26,14 @@ _CURL_LONG = {"--header", "--data", "--data-raw", "--data-binary", "--data-urlen
               "--retry-delay", "--proxy", "--cacert", "--cert", "--key", "--write-out", "--range", "--json", "--url", "--config",
               "--output", "--output-dir", "--resolve"}
 _WGET_VALUE = set("aoOtTwQPBUeiADRIXl")
+# Folders that many things live in: unpacking a download there must not make all of them downloads.
+_SHARED = re.compile(r"(?i)^(?:/usr(?:/local)?|/opt|/etc|/var|/Applications|/Library)$|/(?:s?bin|lib|\.local)$")
 
 
 def fetches(sh: "Shell", name: str, args: list[str], env: "Env") -> None:
     """Note the files this program saves from a URL."""
+    if env.remote:          # saved inside a container or on another machine, not here
+        return
     words = [plain(a) for a in args]
     low = [w.lower() for w in words]
     if name in ("curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod") and "-outfile" in low:
@@ -155,8 +159,8 @@ def unpacks(sh: "Shell", name: str, args: list[str], env: "Env", stdin: str) -> 
         return
     folder = sh.where(into, env) if into else (env.cwds[0] if env.cwds else None)
     # Not a folder that holds the project, the home folder or all of /tmp: everything in it would be asked about.
-    if not folder or folder in ("/", "/tmp", "/var/tmp") or sh.paths.is_home(folder) or sh.paths.in_home(sh.paths.workspace) \
-            and sh.paths.workspace.startswith(folder.rstrip("/") + "/") or folder == sh.paths.workspace:
+    if not folder or folder in ("/", "/tmp", "/var/tmp") or _SHARED.search(folder) or sh.paths.is_home(folder) \
+            or folder == sh.paths.workspace or sh.paths.workspace.startswith(folder.rstrip("/") + "/"):
         return
     sh.downloads.add(folder.rstrip("/") + "/")
 
@@ -180,6 +184,17 @@ def follow(sh: "Shell", source: str, dest: str | None, env: "Env") -> None:
     if plain(dest).endswith(("/", "\\")) or posixpath.basename(to) in ("bin", ".", "..") or to in env.cwds or to == sh.paths.workspace:
         to = posixpath.join(to, posixpath.basename(plain(source).rstrip("/")))
     sh.downloads.add(to)
+
+
+def starts(sh: "Shell", name: str, args: list[str], env: "Env") -> None:
+    """PowerShell's `Start-Process x.exe` and cmd's `start x.exe` run a program too."""
+    if name not in ("start-process", "saps", "start") or not sh.paths.backslash:
+        return
+    low = [plain(a).lower() for a in args]
+    named = next((args[i + 1] for i, w in enumerate(low[:-1]) if w == "-filepath"), None)
+    target = named or next((a for a, w in zip(args, low) if w[:1] not in "-/"), None)
+    if target:
+        runs(sh, target, env)
 
 
 def runs(sh: "Shell", program: str, env: "Env", script: bool = True) -> None:

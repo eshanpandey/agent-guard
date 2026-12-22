@@ -88,6 +88,7 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
     sh.ran += 1
     if "/" in raw or "\\" in raw or sh.paths.windows or (name not in HANDLERS and name not in WRAPPERS):
         dl.runs(sh, raw, env, script=False)
+    dl.starts(sh, name, args, env)
     dl.fetches(sh, name, args, env)
     dl.unpacks(sh, name, args, env, stdin)
     looks = args[0] in GIT_READ_ONLY if name == "git" and args else name in READ_ONLY
@@ -504,7 +505,7 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest:
         sh.write(dest, env)
         if name != "scp":
-            for op in ops[:-1] if dest == ops[-1] else ops:
+            for op in ops[:-1] if ops and dest == ops[-1] else ops:
                 dl.follow(sh, op, dest, env)
         src = sh.where(ops[0], env) if ops else None
         if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:

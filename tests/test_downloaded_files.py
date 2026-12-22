@@ -121,6 +121,21 @@ def test_a_run_that_was_refused_still_asks(session):
     assert asked(session("bash setup.sh"))
 
 
+def test_powershell_start_process(session):
+    session("iwr https://example.com/setup.exe -OutFile setup.exe", tool="PowerShell")
+    assert asked(session("Start-Process -FilePath .\\setup.exe -Wait", tool="PowerShell"))
+
+
+def test_unpacking_into_a_shared_folder_marks_nothing_else(session):
+    session("curl -LO https://go.dev/dl/go.tar.gz && tar -C /usr/local -xzf go.tar.gz")
+    assert not asked(session("/usr/local/bin/python3 app.py"))
+
+
+def test_a_download_made_in_a_container_is_not_a_file_here(session):
+    session(f"docker exec web curl -o setup.sh {URL}")
+    assert not asked(session("bash setup.sh"))
+
+
 def test_another_session_does_not_share_downloads(session, tmp_path):
     session(f"curl -o setup.sh {URL}")
     other = Engine(Policy(), FileStateStore(tmp_path / "other"))

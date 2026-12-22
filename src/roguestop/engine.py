@@ -145,7 +145,8 @@ class Engine:
             ran = set(d.Context(call=call, policy=self.policy, state=state).shell().ran_downloads)
         except Exception:
             return
-        state.downloads = [p for p in state.downloads if p not in ran]
+        state.downloads = [p for p in state.downloads
+                           if p not in ran and not (p.endswith("/") and any(r.startswith(p) for r in ran))]
 
     # -- the optional classifier stage ----------------------------------------
     def _apply_score(self, state: SessionState, call: ToolCall, text: str, score: float | None,
