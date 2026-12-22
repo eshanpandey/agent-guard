@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import posixpath
 import re
@@ -118,6 +119,8 @@ class Paths:
         path = posix(field)
         wide = False
         parts = path.split("/")
+        if recursive and self._catches_workspace(parts, cwd):
+            return "critical", "Recursively deletes the project itself or a folder that contains it"
         for k, part in enumerate(parts):
             if any(g in part for g in GLOBS):
                 wide = not re.search(r"\w", plain(part).translate({ord(c): "x" for c in UNKNOWN}))
@@ -154,6 +157,15 @@ class Paths:
         if full is not None and ".." not in path.split("/") and not path.startswith("/") and self.temp(full) == "inside":
             return None        # a relative path after `cd /tmp/x`
         return self._verdict(full, recursive, whole=True, follow=path.endswith("/"))
+
+    def _catches_workspace(self, parts: list[str], cwd: str | None) -> bool:
+        """Does a wildcard at the end of the path match the project folder or one above it? (`rm -rf ../proj*`)"""
+        if not any(g in parts[-1] for g in GLOBS) or any(g in p for p in parts[:-1] for g in GLOBS):
+            return False
+        base = self.resolve("/".join(parts[:-1]) or ("/" if len(parts) > 1 else "."), cwd)
+        if base is None or unknown_text(base) or not self._under(self.workspace, base) or base == self.workspace:
+            return False
+        return fnmatch.fnmatchcase(self.workspace[len(base.rstrip("/")) + 1:].split("/")[0], plain(parts[-1]))
 
     def _verdict(self, full: str | None, recursive: bool, whole: bool, contents: bool = False,
                  follow: bool = False) -> tuple[str, str] | None:
@@ -249,6 +261,10 @@ class Paths:
         if climbs or (not self.in_home(d) and not self.in_workspace(d)):
             return "Moves a personal file out of the home folder"
         return None
+
+
+def unknown_text(path: str) -> bool:
+    return any(c in path for c in UNKNOWN)
 
 
 def unknown_root(field: str) -> bool:

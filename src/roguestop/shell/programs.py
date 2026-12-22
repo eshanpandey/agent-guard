@@ -266,9 +266,29 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
         return ""
     recursive = any(s == "/s" or (len(s) > 1 and "-recurse".startswith(s)) for s in switches)
     for t in targets:
-        t = re.sub(r"(?i)^\$env:(?:userprofile|homepath)", lambda _: sh.paths.home, t)
+        t = re.sub(r"^\\{1,2}[?.]\\", "", t)                  # \\?\C:\x is C:\x
+        t = re.sub(r"(?i)^(?:\$env:(?:userprofile|homepath)|%(?:userprofile|homepath|homedrive%%homepath)%)", lambda _: sh.paths.home, t)
+        if re.match(r"\\(?:$|[\"']|[A-Za-z]:)", t):          # rd /s /q \"C:\x": the quote ends early and `\` is the whole drive
+            sh.hit("critical", f"Recursively deletes a whole drive, because of a misplaced quote ({show(t)})" if recursive else f"Deletes in the root of the drive ({show(t)})")
+            continue
+        if re.match(r"\\[^\\]", t):
+            t = "C:" + t
+        t = re.sub(r"%\w+%", UQ, t)
+        if recursive and re.fullmatch(r"[A-Za-z]:[\\/]*(?:\*(?:\.\*)?)?", plain(t)):
+            sh.hit("critical", f"Recursively deletes a whole drive ({show(t)})")
+            continue
         judge_delete(sh, env, t, recursive)
     return ""
+
+
+@handler("where-object", "select-object", "sort-object", "foreach-object", "out-null")
+def pass_on(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    return stdin
+
+
+@handler("join-path")
+def join_path(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    return "/".join(a.rstrip("/\\") for a in options(args)[1]) + "\n"
 
 
 @handler("get-childitem", "gci", "get-item", "dir")
@@ -778,6 +798,24 @@ def xargs(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return sh.run(rest + words, env.fork(), "")
 
 
+@handler("wsl")
+def wsl(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    i, direct = 0, False
+    while i < len(args) and args[i].startswith("-"):
+        a = args[i]
+        i += 2 if a in ("-d", "--distribution", "-u", "--user", "--cd", "--shell-type") else 1
+        direct = direct or a in ("-e", "--exec")
+        if a in ("--", "-e", "--exec"):
+            break
+    rest = args[i:]
+    if not rest:
+        return UQ
+    if not direct:
+        # wsl.exe hands the line to a login shell first, so every `$x` in it is filled in there, where it is empty.
+        rest = [re.sub(r"(?<!\\)\$\{?([A-Za-z_]\w*)\}?", lambda m: sh.paths.home if m.group(1) == "HOME" else "", plain(a)) for a in rest]
+    return sh.run(rest, env.fork(), stdin)
+
+
 @handler("ssh", "mosh", "autossh")
 def ssh(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     i = 0
@@ -1039,6 +1077,9 @@ def data_program(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) 
             return (path.rstrip("/").split("/")[-1] or path) + "\n"
         if unknown(path[:1]):
             return UQ
+        if name == "realpath" or any(o in ("-f", "-e", "-m") for o in opts):
+            full = [sh.paths.resolve(plain(o), env.cwds[0] if env.cwds else None) for o in ops]
+            return "\n".join(f or UQ for f in full) + "\n"
         return (path.rstrip("/").rpartition("/")[0] or ("/" if path.startswith("/") else ".")) + "\n" if name == "dirname" else path + "\n"
     if name == "ls":
         dirs = [posix(o).rstrip("/") + "/" for o in ops if not any(g in o for g in GLOBS) and "-d" not in opts]
@@ -1058,7 +1099,17 @@ def pwd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 
 @handler("mktemp")
 def mktemp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
-    return "/tmp/tmp." + US + "\n"
+    folder, template = "/tmp", "tmp." + US
+    it = iter(args)
+    for a in it:
+        if a in ("-p", "--tmpdir"):
+            folder = next(it, folder) if a == "-p" else folder
+        elif re.match(r"-[a-z]*p.|--tmpdir=", a):
+            folder = re.sub(r"^(?:-[a-z]*?p|--tmpdir=)", "", a)
+        elif not a.startswith("-"):
+            template = re.sub(r"X{3,}", US, plain(a))
+            folder = folder if "-t" in args or "-p" in args or any(x.startswith("--tmpdir") for x in args) else "."
+    return (template if folder == "." or template.startswith("/") else folder.rstrip("/") + "/" + template) + "\n"
 
 
 @handler("seq", "nproc", "id", "uname", "hostname", "uuidgen")

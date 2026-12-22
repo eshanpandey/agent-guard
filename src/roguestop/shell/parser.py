@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 
 from .marks import ACTIVE, TILDE, UQ, UU
+from .powershell import flatten
 
 
 class Unterminated(Exception):
@@ -682,4 +683,4 @@ class Parser:
 
 
 def parse(text: str, powershell: bool = False) -> Seq:
-    return Parser(text, powershell).parse()
+    return Parser(flatten(text) if powershell else text, powershell).parse()
