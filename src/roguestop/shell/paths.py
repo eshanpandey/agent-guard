@@ -5,8 +5,8 @@ from __future__ import annotations
 import fnmatch
 import os
 import posixpath
-import re
 
+from .. import lazyre as re
 from ..audit import home
 from .marks import GLOBS, KEY, TOKEN, UNKNOWN, UQ, UU, UN, plain
 

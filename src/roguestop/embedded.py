@@ -8,7 +8,7 @@ Stdlib only, no execution: this is text matching, so it is a best effort and say
 
 from __future__ import annotations
 
-import re
+from . import lazyre as re
 
 _HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.DOTALL)
 _SHELL = r"(?:sh|bash|zsh|dash|ksh)"
