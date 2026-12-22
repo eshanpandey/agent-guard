@@ -230,7 +230,7 @@ def test_install_layouts(tmp_path):
                                                           "timeout": 30, "statusMessage": "RogueStop"}
     gem = json.loads(get("gemini").install(tmp_path / "g.json").read_text())
     assert gem["hooks"]["BeforeTool"][0]["matcher"] == ".*" and gem["hooks"]["BeforeTool"][0]["hooks"][0]["timeout"] == 30000
-    assert gem["security"]["environmentVariableRedaction"]["allowed"] == ["ROGUESTOP_HOME", "ROGUESTOP_POLICY"]
+    assert gem["security"]["environmentVariableRedaction"]["allowed"] == ["ROGUESTOP_HOME", "ROGUESTOP_POLICY", "ROGUESTOP_UNATTENDED"]
     cop = json.loads(get("copilot").install(tmp_path / "p.json").read_text())
     assert cop["version"] == 1 and cop["hooks"]["preToolUse"][0]["bash"] == "roguestop hook copilot"
 

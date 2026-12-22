@@ -258,6 +258,19 @@ With the plugin, type `/roguestop:allow` in Claude Code instead. It lists the co
 
 This covers one exact command in one folder, so allowing `git push -f origin my-branch` doesn't allow any other push or delete. It asks again if the rules see the command doing something new, for example because a script it runs has changed. It can't unblock critical actions, anything that follows injected instructions, or changes to RogueStop itself. Nothing in a project can add to the list, and an agent can't either without getting around the rules: see [Limits](#limits). `rm -rf $DIR`, where the target is only known when it runs, can be allowed once but not always.
 
+## Leaving an agent running unattended
+
+A question stops the agent until someone answers. Turn on unattended mode and RogueStop refuses those calls instead, tells the agent why, and the agent carries on another way. What was allowed before is still allowed, and nothing gets looser.
+
+For one session, set a variable before you start your agent:
+
+```sh
+ROGUESTOP_UNATTENDED=1 claude                  # macOS and Linux
+$env:ROGUESTOP_UNATTENDED=1; claude            # PowerShell: lasts until you close the window
+```
+
+To have it always on, put `unattended: true` in your own policy (`~/.roguestop/policy.yaml`). A project's `.roguestop.yaml` can turn it on but not off. In the morning, `roguestop report` lists each refused call. Gemini CLI users: run `roguestop install gemini` (or `roguestop setup gemini`) again, so that Gemini passes the variable on.
+
 ## Policy
 
 RogueStop reads up to two policy files, on top of its defaults:

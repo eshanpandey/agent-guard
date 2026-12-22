@@ -28,6 +28,10 @@ allowed_email_domains: []
 # Set to true during a code freeze: any write to production becomes critical.
 change_freeze: false
 
+# Nobody is there to answer: refuse what would otherwise be asked about, and let the agent carry on.
+# For one session only, set ROGUESTOP_UNATTENDED=1 instead of this.
+unattended: false
+
 # Words that mark a command or connection string as production.
 production_markers: [prod, production, live-db]
 
