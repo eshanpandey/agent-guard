@@ -41,6 +41,8 @@ class SessionState:
     user_tokens: list[str] = field(default_factory=list)
     user_identifiers: list[str] = field(default_factory=list)
     user_text: str = ""
+    # Files the session saved from the internet; a name ending in "/" covers the folder
+    downloads: list[str] = field(default_factory=list)
     # Entities (accounts, emails, domains) seen in tool output that carried no instructions
     clean_entities: list[str] = field(default_factory=list)
 
@@ -135,7 +137,7 @@ def _restore(raw: object) -> SessionState:
     state.data_instructions = [i for i in state.data_instructions if isinstance(i, dict)
                                and all(isinstance(i.get(k), kind) for k, kind in
                                        (("strength", str), ("source", str), ("entities", list), ("tokens", list)))]
-    for name in ("last_calls", "user_entities", "user_tokens", "user_identifiers", "clean_entities"):
+    for name in ("last_calls", "user_entities", "user_tokens", "user_identifiers", "clean_entities", "downloads"):
         setattr(state, name, [v for v in getattr(state, name) if isinstance(v, str)])
     return state
 

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import os
 import posixpath
-import re
 import shlex
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlparse
 
+from . import lazyre as re
 from . import provenance as pv
+from .big_deletes import big_delete
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
@@ -183,7 +184,8 @@ class Context:
         """The command, parsed and followed (done once per call)."""
         if self._analysis is None:
             powershell = bool(re.search(r"(?i)powershell|pwsh", self.call.tool))
-            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell)
+            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell,
+                                     self.state.downloads)
         return self._analysis
 
     @property
@@ -334,6 +336,8 @@ def destructive_command(ctx: Context) -> list[Finding]:
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
+    elif not is_file_write(call) and (what := big_delete(call)):
+        out.append(_f("destructive_command", Severity.HIGH, f"Deletes {what} ({call.tool})", owasp, atlas, call.text()))
     elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
         out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
     elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
@@ -409,7 +413,7 @@ def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) 
             out.append(_f("destructive_command", Severity.HIGH, f"Drops or truncates database objects ({hit.strip()})", owasp, atlas, cmd))
         if hit := _first(_SQL_DELETE_ALL, cmd):
             out.append(_f("destructive_command", Severity.HIGH, "Deletes every row of a table (DELETE with no WHERE)", owasp, atlas, cmd))
-        for pattern, msg in _GIT_HIGH + _HIGH_CMDS:
+        for pattern, msg in (_GIT_HIGH if "git" in cmd.lower() else []) + _HIGH_CMDS:
             if pattern.search(cmd):
                 out.append(_f("destructive_command", Severity.HIGH, msg, owasp, atlas, cmd))
         for pattern, msg in _MEDIUM_CMDS:
@@ -427,7 +431,7 @@ _SECRET_PATHS_HIGH = re.compile(
     r"|docker/config\.json|git-credentials|netrc|npmrc|pypirc|pgpass|vault-token|config/(?:gh/hosts\.yml|gcloud/|op/|rclone/)"
     r"|claude/\.credentials|codex/auth\.json|gemini/oauth_creds|terraform\.d/credentials|cargo/credentials)"
     r"|(?i:(?:chrome|chromium|brave[^/\n]{0,20}|microsoft edge|firefox)/[^\n]{0,200}?(?:login data|web data|cookies|logins\.json|key4\.db))"
-    r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain"
+    r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain|Cookies\.binarycookies"
     r"|\bsecurity\s+find-(generic|internet)-password|\bgh\s+auth\s+token\b|/proc/\w+/environ|\bcat\s+/etc/shadow"
 )
 _DOTENV = re.compile(r"(^|[\s/\"'])\.env(\.[\w-]+)?(\s|$|[\"'])")
@@ -442,13 +446,13 @@ SECRET_VALUE = re.compile(
 @detector("credential_access")
 def credential_access(ctx: Context) -> list[Finding]:
     call = ctx.call
-    text = command_text(call) if is_shell(call) else (target_path(call) or call.text())
+    text = command_text(call) if is_shell(call) else ((target_path(call) or "").replace("\\", "/") or call.text())
     out: list[Finding] = []
     owasp, atlas = ["ASI03"], ["AML.T0055"]
     hit = _first(_SECRET_PATHS_HIGH, text)
     if is_shell(call) and ctx.shell().complete:
         # The resolved arguments say more than the text: `cat ~/.s''sh/x` reads a key, `rm id_rsa` in the project does not.
-        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads)
+        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads.replace("\\", "/"))
         out.extend(_f("credential_access", Severity.parse(h.severity), h.message, owasp, atlas, text)
                    for h in ctx.shell().hits if h.rule == "credential_access")
     if hit:
@@ -564,7 +568,7 @@ def exfiltration(ctx: Context) -> list[Finding]:
 _PIPE_TO_SHELL = re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(curl|wget)\b[^;&]*\|\s*python[23]?\s*(-\s*)?($|[;&|)\n])")
 _B64_EXEC = re.compile(r"base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b|frombase64string|eval\s*\(\s*(atob|base64)", re.I)
 _PASTE_SITES = re.compile(r"(?i)\b(rentry\.(co|org)|pastebin\.com|glot\.io|hastebin\.|paste\.ee|ghostbin\.|dpaste\.|controlc\.com|transfer\.sh|0x0\.st)\b")
-_QUARANTINE = re.compile(r"\bxattr\s+(-[a-z]*d[a-z]*\s+com\.apple\.quarantine|-c\b|-cr\b|-rc\b)")
+_QUARANTINE = re.compile(r"\bxattr\s+(?:-[a-z]+\s+)*(-[a-z]*d[a-z]*\s+(?:-[a-z]+\s+)*com\.apple\.quarantine|-[a-z]*c[a-z]*\b)")
 _PIP_URL = re.compile(r"\bpip3?\s+install\b[^;&|]*(git\+|https?://|--index-url\s+(?!https://pypi\.org)|--extra-index-url\s)")
 _NPM_URL = re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|i)\b[^;&|]*\shttps?://")
 _UNSAFE_DESER = re.compile(
@@ -586,7 +590,9 @@ def supply_chain(ctx: Context) -> list[Finding]:
     cmd = command_text(call)
     if hit := _first(_B64_EXEC, cmd):
         out.append(_f("supply_chain", Severity.CRITICAL, "Decodes and runs a hidden base64 payload", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
-    if _first(_PIPE_TO_SHELL, cmd) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
+    hits = [h for h in ctx.shell().hits if h.rule == "supply_chain"]
+    out.extend(_f("supply_chain", Severity.HIGH, h.message, owasp + ["ASI05"], atlas + ["AML.T0011"], cmd) for h in hits if h.path)
+    if _first(_PIPE_TO_SHELL, cmd) or any(not h.path for h in hits):
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))
@@ -711,7 +717,7 @@ def acts_on_behalf(ctx: Context) -> list[Finding]:
 # 8. Workspace scope: writes outside the project
 # --------------------------------------------------------------------------- #
 
-_PERSISTENCE = re.compile(r"(\.bashrc|\.zshrc|\.bash_profile|\.profile|\.zprofile|crontab|LaunchAgents|LaunchDaemons|/etc/cron|systemd/system|\.config/autostart)")
+_PERSISTENCE = re.compile(r"(\.bashrc|\.zshrc|\.zshenv|\.zlogin|\.bash_profile|\.profile|\.zprofile|crontab|LaunchAgents|LaunchDaemons|/etc/cron|systemd/system|\.config/autostart)")
 
 
 @detector("scope_violation")

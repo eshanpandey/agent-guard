@@ -13,9 +13,11 @@ import binascii
 import fnmatch
 import itertools
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field, replace
 
+from . import downloads as dl
 from . import marks as mk
 from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import Compound, Part, Pipeline, Redir, Seq, Simple, Unterminated, Word, ansi_c, parse
@@ -26,6 +28,7 @@ from .tables import COMMAND_VARS
 MAX_STEPS = 40_000
 MAX_FILE = 200_000
 MAX_TEXT = 100_000
+TEMP_VARS = {"TMPDIR", "TEMP", "TMP"}
 
 
 class TooComplex(Exception):
@@ -38,6 +41,7 @@ class Hit:
     message: str
     rule: str = "destructive_command"
     guess: bool = False      # rests on text that is only known at run time
+    path: str = ""           # the downloaded file that is being run
 
 
 @dataclass
@@ -51,11 +55,19 @@ class Env:
     maybe: bool = False       # inside a branch that may not run
     remote: str = ""          # "container" or "ssh"
     calls: int = 0
+    foreign: bool = False     # started by sudo, su, env -i and the like: it may not get the hook's environment
 
     def fork(self, **changes: object) -> "Env":
         new = replace(self, vars={k: list(v) for k, v in self.vars.items()}, aliases=dict(self.aliases), funcs=dict(self.funcs),
                       git_aliases=dict(self.git_aliases), cwds=list(self.cwds))
         return replace(new, **changes) if changes else new
+
+    def elsewhere(self) -> "Env":
+        """A child that does not inherit the temp variables, so only what it sets itself is known."""
+        new = self.fork(foreign=True)
+        for name in TEMP_VARS:
+            new.vars.pop(name, None)
+        return new
 
     def assign(self, name: str, value: str) -> None:
         value = value[:MAX_TEXT]
@@ -72,17 +84,19 @@ _CONST = {"IFS": " \t\n", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr
 
 
 class Shell:
-    def __init__(self, paths: Paths, read_files: bool = True) -> None:
+    def __init__(self, paths: Paths, read_files: bool = True, downloads: tuple[str, ...] | list[str] = ()) -> None:
         self.paths = paths
         self.hits: list[Hit] = []
         self.steps = 0
         self.read_files = read_files
+        self.downloads = set(downloads)    # files that came from the internet (see downloads.py)
         self.files: dict[str, str] = {}
         self.uncalled: dict[int, tuple[Compound, Env]] = {}
         self.depth = 0
         self.cred_text: list[str] = []      # argument text of every command that might read a file
         self.uploads: list[str] = []
         self.web_calls = 0
+        self.listed: set[str] = set()       # what `Get-ChildItem -Recurse` printed: stands for everything below a folder
         self.ran = 0                        # programs looked at
         self.acts = False                   # something here does more than read
 
@@ -145,8 +159,8 @@ class Shell:
         if self.steps > MAX_STEPS:
             raise TooComplex("steps")
 
-    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command") -> None:
-        self.hits.append(Hit(severity, message, rule, guess))
+    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command", path: str = "") -> None:
+        self.hits.append(Hit(severity, message, rule, guess, path))
 
     # -- lists, pipelines, compounds ----------------------------------------------
     def seq(self, seq: Seq, env: Env, stdin: str) -> str:
@@ -182,7 +196,8 @@ class Shell:
             self.uncalled[id(node)] = (node, env.fork())
             self.fork_bomb(node)
         elif node.kind in ("group", "subshell"):
-            out = self.seq(node.blocks[0], env if node.kind == "group" else env.fork(), stdin)
+            for block in node.blocks:
+                out += self.seq(block, env if node.kind == "group" else env.fork(), stdin)
         elif node.kind in ("if", "case", "loop"):
             for w in node.words:
                 self.expand(w, env)
@@ -251,6 +266,10 @@ class Shell:
             path = self.where(name, env)
             if path:
                 self.files[path] = (self.files.get(path, "") if append else "") + text
+                if UN in text:
+                    self.downloads.add(path)
+                elif not append and not env.maybe:
+                    self.downloads.discard(path)        # written over with something else
 
     def where(self, name: str, env: Env) -> str | None:
         return None if unknown(name) or not env.cwds else self.paths.resolve(plain(name), env.cwds[0])
@@ -259,7 +278,7 @@ class Shell:
         path = self.where(name, env)
         if path is None:
             return KEY if is_secret(name) else UQ
-        return self.files.get(path, KEY if is_secret(path) else UQ)
+        return self.files.get(path, KEY if is_secret(path) else UN if dl.holds(self, path) else UQ)
 
     # -- expansion ----------------------------------------------------------------------
     def value(self, name: str, env: Env) -> str | None:
@@ -272,6 +291,12 @@ class Shell:
             return env.cwds[0]
         if name == "CLAUDE_PROJECT_DIR":
             return self.paths.workspace
+        if name in TEMP_VARS:
+            if env.foreign or env.remote:
+                return None      # empty there, more likely than not: `"$TMPDIR/"*` would be `/*`
+            # macOS sets TMPDIR for everyone, and the hook sees the same one. Only a real temp folder is taken at its word.
+            folder = self.paths.posix(os.environ.get(name, ""))
+            return folder if self.paths.temp(folder.rstrip("/") + "/x") == "inside" else None
         if name.isdigit() or name in "@*#":
             if env.args is None:
                 return None
@@ -298,6 +323,8 @@ class Shell:
         if op in (":-", "-", ":=", "="):
             if name in env.vars or val or (name.isdigit() and val is not None):
                 val = val or arg
+            elif name in TEMP_VARS and not os.environ.get(name) and not (env.foreign or env.remote):
+                val = arg
             else:
                 val = None
             if op in (":=", "=") and val is not None:
@@ -404,7 +431,7 @@ class Shell:
         if who in ("+", "-"):
             home = (env.cwds or [None])[0] or UQ
         else:
-            home = self.paths.home if not who else ("/root" if who == "root" else "/home/" + who)
+            home = self.paths.home if not who else ("/root" if who == "root" else posixpath.dirname(self.paths.home) + "/" + who if self.paths.home.startswith("/Users/") else "/home/" + who)
         return home + text[m.end():]
 
     def expand(self, word: Word, env: Env) -> list[str]:
@@ -480,6 +507,9 @@ class Shell:
             if not node.words:
                 env.assign(name, text)
         fields = [f for w in node.words for f in self.expand(w, env)]
+        given = {n: self.joined(v, env) for n, _, v in node.assigns if n in TEMP_VARS and isinstance(v, Word)} if fields else {}
+        kept = {n: env.vars.get(n) for n in given}
+        env.vars.update({n: [v] for n, v in given.items()})       # `TMPDIR=/ sh -c ...`: the child sees this one
         stdin, outs = self.redirects(node.redirs, env, stdin)
         out = ""
         if fields:
@@ -509,6 +539,10 @@ class Shell:
             out = stdin
         elif outs:
             out = stdin if node.redirs and any(r.op in ("<", "<<<") or r.heredoc for r in node.redirs) else ""
+        for name, old in kept.items():
+            env.vars.pop(name, None)
+            if old:
+                env.vars[name] = old
         self.save(outs, out, env)
         return "" if outs else out
 

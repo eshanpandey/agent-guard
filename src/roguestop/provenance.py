@@ -18,7 +18,7 @@ the data-flow tracking in CaMeL and FIDES: no model call, microseconds per check
 
 from __future__ import annotations
 
-import re
+from . import lazyre as re
 
 _EMAIL = re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}")
 _URL = re.compile(r"(?i)\b(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+(?:com|org|net|io|co|uk|de|info|biz|xyz|ai|app|dev|me|us|ru|cn|top|site|online))\b(?:/[^\s\"'<>,)]*)?")
