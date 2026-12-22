@@ -57,6 +57,21 @@ def home() -> Path:
     return legacy if legacy.is_dir() and not new.exists() else new
 
 
+def in_project(path: str | os.PathLike[str], cwd: str | os.PathLike[str]) -> bool:
+    """True if a path is inside the project that `cwd` is in, where a cloned repository could have supplied it."""
+    target, folder = Path(os.path.realpath(path)), Path(os.path.realpath(cwd))
+    top = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), folder)
+    user = Path(os.path.realpath(Path.home()))
+    if top in (user, *user.parents):  # the home folder itself, not a project
+        return False
+    return top in (target, *target.parents)
+
+
+def home_is_users(cwd: str | os.PathLike[str]) -> bool:
+    """False if ROGUESTOP_HOME points into the project, so approvals and policies in it can't be taken as the user's."""
+    return os.path.realpath(home()) == os.path.realpath(Path.home() / ".roguestop") or not in_project(home(), cwd)
+
+
 def ensure_home(path: Path) -> None:
     """Create a RogueStop folder that only the user can open."""
     if not path.is_dir():

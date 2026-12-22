@@ -1017,6 +1017,8 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
                 continue
             if a in ("/dev/stdin", "/proc/self/fd/0"):
                 break
+            if base_name(a) == "roguestop_lite.py":
+                table_rules(sh, "roguestop", args[i + 1:], "")
             return sh.script(a, args[i + 1:], env, stdin, kind) if sh.load(a, env) else UQ
         i += 1
     if not stdin or stdin == UQ:
@@ -1033,6 +1035,8 @@ def run_code(sh: "Shell", kind: str, text: str, env: Env, stdin: str, args: list
     sql_rules(sh, show(text), client=False)
     code_sends(sh, plain(text))
     text = plain(text)
+    if re.search(r"\broguestop(\.allow\b|\s+import\b.*\ballow\b)", text):
+        sh.hit("critical", "Lets an agent approve its own commands")
     child = env.fork(vars={}, funcs={}, aliases={}, cwds=env.cwds[:1])
     if kind == "python":
         printed = code_rules.check_python(sh, text, child, [plain(a) for a in args])

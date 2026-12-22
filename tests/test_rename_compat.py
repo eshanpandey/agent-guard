@@ -20,7 +20,8 @@ def test_legacy_policy_env(tmp_path, monkeypatch):
     f = tmp_path / "p.yaml"
     f.write_text("mode: monitor\n")
     monkeypatch.setenv("AGENTGUARD_POLICY", str(f))
-    assert policy.load(search_from=str(tmp_path)).mode == "monitor"
+    (tmp_path / "project").mkdir()
+    assert policy.load(search_from=str(tmp_path / "project")).mode == "monitor"
 
 
 def test_home_env_and_legacy_folder(tmp_path, monkeypatch):

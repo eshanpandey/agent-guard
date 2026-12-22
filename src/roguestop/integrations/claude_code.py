@@ -69,7 +69,7 @@ def _decision(verdict: Verdict) -> dict[str, Any] | None:
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny" if verdict.decision == Decision.BLOCK else "ask",
-                "permissionDecisionReason": f"RogueStop: {verdict.summary()}",
+                "permissionDecisionReason": f"RogueStop: {verdict.summary(can_ask=True)}",
             }
         }
     return None

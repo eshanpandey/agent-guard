@@ -29,7 +29,7 @@ try:  # PyYAML is optional so the Claude Code plugin runs on a bare Python
 except ImportError:  # pragma: no cover - exercised in test_plugin.py via a subprocess
     yaml = None
 
-from .audit import _private, ensure_home, home
+from .audit import _private, ensure_home, home, home_is_users, in_project
 from .models import Severity
 
 MODES = ("monitor", "guard", "enforce")
@@ -339,13 +339,23 @@ def _find(folder: Path) -> Path | None:
     return None
 
 
-def _user_file() -> Path | None:
+def _chosen() -> str | None:
+    return os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY")
+
+
+def _user_file(folder: str | os.PathLike[str]) -> Path | None:
     own = home() / "policy.yaml"
-    return own if own.is_file() else _find(Path.home())
+    return own if home_is_users(folder) and own.is_file() else _find(Path.home())
 
 
 def project_file(search_from: str | os.PathLike[str] | None = None) -> Path | None:
-    """The project policy that applies in a folder: the nearest one in it or a parent, but not the user's own."""
+    """The project policy that applies in a folder: the nearest one in it or a parent, but not the user's own.
+
+    ROGUESTOP_POLICY replaces it. A project can set environment variables for some agents, so a file that it
+    names inside the project is still the project's.
+    """
+    if chosen := _chosen():
+        return Path(chosen) if in_project(chosen, search_from or os.getcwd()) else None
     start = Path(search_from or os.getcwd()).resolve()
     user_home = Path.home().resolve()
     return next((hit for folder in (start, *start.parents) if folder != user_home and (hit := _find(folder))), None)
@@ -353,10 +363,9 @@ def project_file(search_from: str | os.PathLike[str] | None = None) -> Path | No
 
 def sources(path: str | os.PathLike[str] | None = None, search_from: str | None = None) -> list[Path]:
     """The policy files that apply, strongest last."""
-    chosen = path or os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY")
-    if chosen:
+    if chosen := path or _chosen():
         return [Path(chosen)]
-    return [f for f in (_user_file(), project_file(search_from)) if f]
+    return [f for f in (_user_file(search_from or os.getcwd()), project_file(search_from)) if f]
 
 
 # -- trust ----------------------------------------------------------------------------
@@ -378,9 +387,9 @@ def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def is_trusted(path: Path) -> bool:
+def is_trusted(path: Path, folder: str | os.PathLike[str]) -> bool:
     try:
-        return _trusted().get(str(path.resolve())) == _digest(path.read_bytes())
+        return home_is_users(folder) and _trusted().get(str(path.resolve())) == _digest(path.read_bytes())
     except OSError:
         return False
 
@@ -393,10 +402,10 @@ def trust(path: Path, content: bytes | None = None) -> None:
         json.dump(data, fh, indent=1)
 
 
-def untrusted_settings(path: Path) -> list[str]:
+def untrusted_settings(path: Path, folder: str | os.PathLike[str]) -> list[str]:
     """What this project file asks for that needs the user's trust."""
     base = _defaults()
-    if user := _user_file():
+    if user := _user_file(folder):
         base = _merge(base, _read(user)[0], [])
     return _tighten(base, _read(path)[0])[1]
 
@@ -407,14 +416,18 @@ def review_and_trust(folder: Path, say: Callable[[str], Any], ask: Callable[[str
     if path is None:
         say(f"No project policy applies in {folder}, so there is nothing to trust.")
         return 1
-    if is_trusted(path):
+    if is_trusted(path, folder):
         say(f"{path} is already trusted.")
         return 0
+    if not home_is_users(folder):
+        say(f"RogueStop's folder ({home()}) is inside this project, so nothing in it counts as your approval. "
+            "Set ROGUESTOP_HOME to a folder outside the project, or unset it.")
+        return 1
     if not at_terminal:
         say("Run this yourself in a terminal: an agent must not approve its own policy.")
         return 1
     content = path.read_bytes()
-    asks = untrusted_settings(path)
+    asks = untrusted_settings(path, folder)
     say(f"{path}:\n")
     # A file can carry terminal codes that hide part of it, so only plain text is shown as it is.
     say("".join(c if c == "\n" or c.isprintable() else repr(c)[1:-1] for c in content.decode("utf-8", "replace")))
@@ -433,10 +446,13 @@ def review_and_trust(folder: Path, say: Callable[[str], Any], ask: Callable[[str
 def load(path: str | os.PathLike[str] | None = None, search_from: str | None = None) -> Policy:
     """The policy for a folder. Never raises for a bad file: see `Policy.warnings`."""
     merged, warnings = _defaults(), []
-    project = None if path or os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY") else project_file(search_from)
+    folder = search_from or os.getcwd()
+    project = None if path else project_file(folder)
+    if not home_is_users(folder) and (home() / "policy.yaml").is_file():
+        warnings.append(f"RogueStop's folder ({home()}) is inside this project, so the policy in it is ignored")
     for file in sources(path, search_from):
         data, problems = _read(file)
-        if file == project and not is_trusted(file):
+        if file == project and not is_trusted(file, folder):
             data, refused = _tighten(merged, data)
             if refused:
                 warnings.append(f"{file} asks for changes that could weaken protection ({', '.join(refused)}), so that part is ignored. "

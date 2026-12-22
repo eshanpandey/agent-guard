@@ -57,8 +57,8 @@ class GeminiAdapter(HookAdapter):
             return HookReply({})
         why = reason(verdict)
         if verdict.decision == Decision.ASK:
-            why += (" (needs the user's confirmation; Gemini CLI hooks cannot ask, so the call was stopped. "
-                    "Tell the user what you wanted to do and why, and let them approve it.)")
+            why += (". This needs the user's confirmation, but Gemini CLI hooks cannot ask, so the call was stopped. "
+                    "Tell the user what you wanted to do and why, and let them decide.")
         return HookReply({"decision": "deny", "reason": why, "systemMessage": why})
 
     def reply_post(self, verdict: Verdict, ev: HookEvent) -> HookReply:

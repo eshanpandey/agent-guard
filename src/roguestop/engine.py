@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from . import allow
 from . import detectors as d
 from . import provenance as pv
 from .audit import AuditLog
@@ -69,6 +70,11 @@ class Engine:
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings, problems)
+        if self.audit:  # a real call, not a `roguestop check` or a replay
+            try:
+                allow.apply(call, verdict)
+            except Exception as exc:  # the question stands
+                problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
         self._update_state(state, call, findings)
         self._keep(verdict, "tool_call", call, state)
         return verdict

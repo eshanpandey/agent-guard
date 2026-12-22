@@ -13,13 +13,20 @@ from pathlib import Path
 
 ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+
+import find_python  # noqa: E402
+
+if not find_python.ensure():
+    print(find_python.TOO_OLD)
+    sys.exit(1)
 
 from roguestop import __version__  # noqa: E402
 from roguestop.audit import AuditLog, home  # noqa: E402
 from roguestop.engine import Engine  # noqa: E402
 from roguestop.models import ToolCall  # noqa: E402
 from roguestop.policy import load as load_policy, review_and_trust  # noqa: E402
-from roguestop.report import build, render  # noqa: E402
+from roguestop.report import build, describe_args, render  # noqa: E402
 
 
 def cmd_report(args):
@@ -50,6 +57,9 @@ def cmd_tail(args):
     for r in rows[-args.count:]:
         top = r.get("findings") or [{}]
         print(f"{r.get('ts')}  {r.get('decision', '?'):<5}  {r.get('tool', '?'):<14}  {top[0].get('message', '')}")
+        shown = describe_args(r.get("args"))
+        if shown:
+            print(f"    {shown}")
     return 0
 
 
@@ -73,6 +83,8 @@ def cmd_status(args):
 
 
 def cmd_check(args):
+    if args.args is None:  # a single argument is a shell command
+        args.tool, args.args = "Bash", args.tool
     try:
         tool_args = json.loads(args.args) if args.args.strip().startswith("{") else {"command": args.args}
     except json.JSONDecodeError as exc:
@@ -92,6 +104,11 @@ def cmd_trust(args):
     return review_and_trust(Path.cwd(), print, ask, sys.stdin.isatty() and sys.stdout.isatty())
 
 
+def cmd_allow(args):
+    from roguestop.allow import run
+    return run(args.code, args.always, args.list, args.remove)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="roguestop-lite")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -108,9 +125,15 @@ def main(argv=None):
     s.set_defaults(fn=cmd_status)
     c = sub.add_parser("check")
     c.add_argument("tool")
-    c.add_argument("args", help='a shell command, or the tool input as JSON')
+    c.add_argument("args", nargs="?", help='a shell command, or the tool input as JSON')
     c.set_defaults(fn=cmd_check)
     sub.add_parser("trust").set_defaults(fn=cmd_trust)
+    w = sub.add_parser("allow")
+    w.add_argument("code", nargs="?")
+    w.add_argument("--always", action="store_true")
+    w.add_argument("--list", action="store_true")
+    w.add_argument("--remove", metavar="CODE")
+    w.set_defaults(fn=cmd_allow)
     a = p.parse_args(argv)
     return a.fn(a)
 

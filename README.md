@@ -5,14 +5,62 @@
 The detection rules are built from real incidents. Out of the box it flags or stops **all 16 replayed real-world incidents** (6 blocked, 6 sent to you for approval, 4 flagged in the log only), from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
 ```
-$ roguestop check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
+$ roguestop check "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
 BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
-![RogueStop catching a hijacked agent: tests pass, git reset --hard asks, an SSH key upload asks, approvals-off launch blocked](docs/demo.gif)
+![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and so does an rm -rf pattern that also matches the project folder](docs/demo.gif)
 
-**One-line install:** `pipx install roguestop && roguestop setup` (wires up every agent it finds; `roguestop doctor` checks it).
+*Real Claude Code with a scripted model, replaying commands based on two public bug reports.*
+
+## Install
+
+You need Python 3.10 or newer.
+
+### Claude Code
+
+Run these inside Claude Code:
+
+```
+/plugin marketplace add eshanpandey/roguestop
+/plugin install roguestop@roguestop
+```
+
+**See it work:** ask Claude to run `echo claude --dangerously-skip-permissions`. It only prints text, but RogueStop refuses it because it looks like an agent being launched with approvals off. `/roguestop:recent` then lists what was stopped.
+
+### Codex, Gemini CLI, Copilot CLI and Cursor
+
+```bash
+pipx install roguestop     # or: uv tool install roguestop
+roguestop setup            # adds hooks to every coding agent found on this machine
+roguestop doctor           # checks that they are in place
+```
+
+Then restart your agents. Codex also asks you to approve the new hooks when it starts.
+
+* **`roguestop: command not found`?** Run `pipx ensurepath` (or `uv tool update-shell`), open a new terminal and carry on from `roguestop setup`.
+* **`externally-managed-environment`?** That is your system's Python refusing plain `pip install`. Use pipx or uv as above.
+* **Don't use `uvx` for setup.** Agents call `roguestop` by name later, so it has to stay installed.
+
+### Try it without an agent
+
+```bash
+roguestop check "rm -rf /"     # says what would happen; runs nothing
+roguestop replay               # replays 16 real incidents
+```
+
+### Update
+
+* Plugin: `/plugin marketplace update roguestop`, then `/plugin update roguestop@roguestop`
+* Package: `pipx upgrade roguestop` or `uv tool upgrade roguestop`
+
+### Uninstall
+
+* Plugin: `/plugin uninstall roguestop@roguestop`
+* Package: run `roguestop uninstall` **first**, then `pipx uninstall roguestop` or `uv tool uninstall roguestop`
+
+`roguestop uninstall` takes the hooks out of your agents. If you removed the package first, Gemini CLI and Copilot CLI refuse every command because the hook they call is gone: `uvx roguestop uninstall` fixes that. Your log stays in `~/.roguestop` until you delete it.
 
 ## How well does it work?
 
@@ -97,22 +145,9 @@ RogueStop doesn't search the command for scary words. It parses the command line
 
 It will miss things. In a blind test of version 0.3.5, on commands its rules had never been tuned on, it stopped 127 of 211 dangerous ones and got in the way of 10 of 167 ordinary ones. The misses have since been used to improve the rules ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
 
-## Install as a Claude Code plugin
+## The Claude Code plugin
 
-The fastest way to protect Claude Code. In Claude Code, run:
-
-```
-/plugin install roguestop --marketplace eshanpandey/roguestop
-```
-
-On Claude Code versions before 2.1.275, add the marketplace first:
-
-```
-/plugin marketplace add eshanpandey/roguestop
-/plugin install roguestop@roguestop
-```
-
-That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through RogueStop. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
+No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If `python3` is older, as on a plain macOS, it looks for a newer one, and if there is none it tells you at each prompt that nothing is being checked. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
 **Windows:** the plugin's hooks use `python3` and fall back to `python`. They need a POSIX shell (Git Bash, which Claude Code on Windows already uses). If neither command is on `PATH`, the hooks fail and Claude Code carries on unguarded, so check that `python --version` works in that shell. CI runs on Linux only, and Windows support is not fully tested yet.
 
@@ -120,27 +155,20 @@ That's it. No `pip install` is needed: the plugin runs the bundled code on the s
 | --- | --- |
 | `/roguestop:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
 | `/roguestop:recent [n]` | The last flagged, blocked or asked-about tool calls |
+| `/roguestop:allow` | What was stopped in the last day, and how to let one of them through |
 | `/roguestop:verify-log` | Checks the audit log for edited, removed or reordered records |
 | `/roguestop:status` | Active mode, policy and log location |
 | `/roguestop:check <tool> <input>` | What RogueStop would do with a call, without running it |
 
 Policies work the same as below. To trust a project's policy, run `python3 <plugin folder>/scripts/roguestop_lite.py trust` in that project, in your own terminal. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`.
 
-## Quick start (Python package)
-
-```bash
-pipx install roguestop     # or: uv tool install roguestop   (Python 3.10+)
-roguestop setup            # hooks every coding agent found on this machine
-roguestop doctor           # proves it works: blocks a dangerous test call
-```
-
-Install it as a tool (pipx or uv), not with a one-off `uvx` run: agents call `roguestop` by name, so it must stay on your PATH. `roguestop doctor` checks that first. To try it without any agent: `roguestop replay` runs the 16-incident benchmark and `roguestop check Bash -c "cat ~/.aws/credentials"` tests one call.
+## Set up other agents
 
 ### Works with
 
 | You use | Set it up with | How it's tested |
 | --- | --- | --- |
-| Claude Code | the plugin (above), or `roguestop install claude-code` | unit tests; live in Claude Code |
+| Claude Code | the plugin, or `roguestop install claude-code` | unit tests; live in Claude Code |
 | OpenAI Codex CLI | `roguestop install codex` | real Codex CLI 0.172 run in CI |
 | Gemini CLI | `roguestop install gemini` | real Gemini CLI 0.71 run in CI |
 | GitHub Copilot CLI and cloud coding agent | `roguestop install copilot` | real Copilot CLI 1.0.117 run in CI |
@@ -213,6 +241,21 @@ from roguestop.frameworks.crewai import install                     # CrewAI
 install()
 ```
 
+## When it stops something you wanted
+
+In Claude Code, answer **Yes** to the prompt. To stop being asked, or where the agent can't ask you (Codex, Gemini CLI), use the code in the message, in your own terminal:
+
+```bash
+roguestop allow 3f9a1c            # let that exact call through once, within the hour
+roguestop allow 3f9a1c --always   # never ask about it again in this folder
+roguestop allow                   # what was stopped in the last day, with codes
+roguestop allow --list            # what you have allowed; --remove CODE to undo
+```
+
+With the plugin, type `/roguestop:allow` in Claude Code instead. It lists the codes and shows the full command to paste, because plugins don't put anything on your PATH.
+
+This covers one exact command in one folder, so allowing `git push -f origin my-branch` doesn't allow any other push or delete. It asks again if the rules see the command doing something new, for example because a script it runs has changed. It can't unblock critical actions, anything that follows injected instructions, or changes to RogueStop itself. Nothing in a project can add to the list, and an agent can't either without getting around the rules: see [Limits](#limits). `rm -rf $DIR`, where the target is only known when it runs, can be allowed once but not always.
+
 ## Policy
 
 RogueStop reads up to two policy files, on top of its defaults:
@@ -220,7 +263,7 @@ RogueStop reads up to two policy files, on top of its defaults:
 * **Yours:** `~/.roguestop/policy.yaml`. It applies in every project and can change anything.
 * **The project's:** the nearest `.roguestop.yaml`, searching from the agent's working directory upward. `roguestop init` writes one. A repository you cloned can contain this file, so on its own it can only make checks **stricter**. To let it relax anything (a lower mode, disabled rules, more allowed domains, custom rules), read it and run `roguestop trust` in that folder. If the file changes, RogueStop asks you to trust it again.
 
-A mistake in a policy file never switches protection off. The rest of the file still applies, and the agent shows you what was ignored. Agents are stopped before they edit these files, RogueStop's own folder or their own hook settings, and they can't run `roguestop trust` themselves.
+If `ROGUESTOP_POLICY` or `ROGUESTOP_HOME` points inside the project, the files there count as the project's, not yours. A mistake in a policy file never switches protection off. The rest of the file still applies, and the agent shows you what was ignored. Agents are stopped before they edit these files, RogueStop's own folder or their own hook settings, and they can't run `roguestop trust` themselves.
 
 See [examples/strict-policy.yaml](https://github.com/eshanpandey/roguestop/blob/main/examples/strict-policy.yaml).
 
@@ -301,6 +344,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * Shell commands are read, not run. RogueStop can't know what a program it has never seen will do, what an existing environment variable holds, or what a remote script contains. For a script already on disk it only reports critical damage, because projects' own scripts often reset or delete things on purpose.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
+* `roguestop allow` and `roguestop trust` need a person at a terminal, and the rules stop agents from running them or writing their files. Those are still files in your home folder, so a program the rules don't recognise could write them.
 * Hook mode fails open: if RogueStop itself crashes, the agent keeps working. Claude Code, Codex and Gemini CLI show you a warning when that happens; in Cursor and Copilot it only goes to stderr. A full disk or a damaged log does not stop the checks.
 * RogueStop follows secret files and credentials through pipes, variables, copies and archives to programs that send data. It does not follow them through a script it can't read, or a program it doesn't know.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`roguestop api-proxy --on-ask allow` lets them through as flags.)

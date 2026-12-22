@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Iterable
 from typing import Any
@@ -88,3 +89,18 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
         for c in summary["critical"]:
             lines.append(f"- {c['ts']} `{c['tool']}` {c['decision']}: {c['message']}" if md else f"  {c['ts']}  {c['tool']:<14} {c['decision']:<6} {c['message']}")
     return "\n".join(lines) + "\n"
+
+
+def describe_args(args: object, limit: int = 200) -> str:
+    """One line saying what a logged call was: the command, path or address, else its arguments."""
+    if not isinstance(args, dict) or not args:
+        return ""
+    for key in ("command", "file_path", "path", "url"):
+        if isinstance(args.get(key), str) and args[key].strip():
+            text = args[key]
+            break
+    else:
+        text = json.dumps(args, ensure_ascii=False)
+    # Control characters could redraw the terminal and hide what really ran.
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."

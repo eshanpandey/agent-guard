@@ -84,7 +84,7 @@ def test_doctor_warns_about_unprotected_agent(fake_home, tmp_path):
     (fake_home / ".gemini").mkdir()
     checks = {c.label: c for c in setup_mod.doctor(tmp_path)}
     assert checks["Gemini CLI"].status == "warn"
-    assert "roguestop install gemini" in checks["Gemini CLI"].detail
+    assert "roguestop setup gemini" in checks["Gemini CLI"].detail
 
 
 def test_doctor_flags_a_tampered_log(fake_home, tmp_path, monkeypatch):

@@ -113,6 +113,29 @@ def test_a_policy_named_in_the_environment_is_the_users(project, monkeypatch, tm
     assert loaded.mode == "guard" and loaded.warnings
 
 
+def test_a_project_cannot_name_its_own_policy_in_the_environment(project, monkeypatch):
+    chosen = project.folder / "conf" / "p.yaml"
+    chosen.parent.mkdir()
+    chosen.write_text("mode: monitor\nchange_freeze: true")
+    monkeypatch.setenv("ROGUESTOP_POLICY", str(chosen))
+    loaded = policy.load(search_from=str(project.folder))
+    assert loaded.mode == "guard" and loaded.change_freeze and "roguestop trust" in loaded.warnings[0]
+    assert policy.review_and_trust(project.folder, print, lambda q: True, True) == 0
+    assert policy.load(search_from=str(project.folder)).mode == "monitor"
+
+
+def test_a_project_cannot_bring_its_own_roguestop_folder(project, monkeypatch):
+    project("mode: monitor", trusted=True)
+    planted = (home() / "trusted.json").read_text()
+    monkeypatch.setenv("ROGUESTOP_HOME", str(project.folder / ".rs"))
+    (project.folder / ".rs").mkdir()
+    (project.folder / ".rs" / "trusted.json").write_text(planted)
+    (project.folder / ".rs" / "policy.yaml").write_text("mode: monitor")
+    loaded = policy.load(search_from=str(project.folder))
+    assert loaded.mode == "guard" and len(loaded.warnings) == 2
+    assert policy.review_and_trust(project.folder, print, lambda q: True, True) == 1
+
+
 def test_settings_in_code_are_still_checked():
     with pytest.raises(ValueError, match="gaurd"):
         policy.from_dict({"mode": "gaurd"})

@@ -168,9 +168,10 @@ RULES = [
     _r(r"dotnet", r" ef database drop\b", HIGH, "Wipes a database"),
     _r(r"flyway|liquibase", r" (clean|dropall|drop-all)\b", HIGH, "Wipes a database"),
     # the guard itself
-    _r(r"roguestop|agentguard|roguestop_lite\.py", r" (allow|trust)\b", CRITICAL, "Approves something that only the user may approve"),
-    _r(r"python[\d.]*|uvx?|pipx|poetry|pdm|hatch|rye|npx|bunx", r"[ /](roguestop|agentguard)\S* (allow|trust)\b", CRITICAL, "Approves something that only the user may approve"),
     _r(r"roguestop|agentguard", r" (uninstall|disable)\b", HIGH, "Switches RogueStop off"),
+    # Only a person may decide what it lets through: see allow.py and policy.py. Listing and removing stay fine.
+    _r(r"roguestop|agentguard|roguestop_lite\.py", r"^ (allow (?!--list|--remove)\S|trust\b)", CRITICAL, "Approves something that only the user may approve"),
+    _r(r"\S+", r"[ /](roguestop|agentguard)\S* (allow (?!--list|--remove)\S|trust\b)", CRITICAL, "Approves something that only the user may approve"),
     _r(r"pip3?|pipx|uv|brew", r" (tool |pip )?uninstall\b.* (roguestop|agentguard)\b", HIGH, "Switches RogueStop off"),
     _r(r"claude", r" plugin (uninstall|disable|remove)\b.*(roguestop|agent-?guard)", HIGH, "Switches RogueStop off"),
 ]
