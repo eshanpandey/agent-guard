@@ -1,0 +1,59 @@
+name: Install problem
+description: It won't install, or installed but doesn't seem to check anything.
+title: "Install problem: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Before you paste anything, remove passwords, tokens, keys, private host names, customer data and your user name in file paths. RogueStop's log masks common secrets, but not all of them.
+  - type: input
+    id: version
+    attributes:
+      label: RogueStop version
+      description: "Run `/roguestop:status` in Claude Code, or `roguestop --version`. Write \"unknown\" if neither works."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: "For example Windows 11, macOS 15 or Ubuntu 24.04."
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code (plugin)
+        - Claude Code (package)
+        - Codex CLI
+        - Gemini CLI
+        - Copilot CLI
+        - Cursor
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: The install or setup command you ran, copied exactly.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What you saw
+      description: "The full error. If it installed, add the output of `roguestop doctor` (package) or `/roguestop:status` (plugin), and your Python version."
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed secrets and private details from everything above.
+          required: true
