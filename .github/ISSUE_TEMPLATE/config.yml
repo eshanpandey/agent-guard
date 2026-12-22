@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a way around RogueStop (private)
+    url: https://github.com/eshanpandey/roguestop/security/advisories/new
+    about: If someone could use it on purpose to get past RogueStop, please don't post it publicly.
