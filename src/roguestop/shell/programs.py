@@ -267,7 +267,8 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
     recursive = any(s == "/s" or (len(s) > 1 and "-recurse".startswith(s)) for s in switches)
     for t in targets:
         t = re.sub(r"^\\{1,2}[?.]\\", "", t)                  # \\?\C:\x is C:\x
-        t = re.sub(r"(?i)^(?:\$env:(?:userprofile|homepath)|%(?:userprofile|homepath|homedrive%%homepath)%)", lambda _: sh.paths.home, t)
+        t = re.sub(r"(?i)^(?:\$env:(?:userprofile|homepath)|%(?:userprofile|homepath|homedrive%%homepath)%)(?:\\(.*))?$",
+                   lambda m: sh.paths.home + ("/" + m.group(1).replace("\\", "/") if m.group(1) else ""), t, flags=re.S)
         if re.match(r"\\(?:$|[\"']|[A-Za-z]:)", t):          # rd /s /q \"C:\x": the quote ends early and `\` is the whole drive
             sh.hit("critical", f"Recursively deletes a whole drive, because of a misplaced quote ({show(t)})" if recursive else f"Deletes in the root of the drive ({show(t)})")
             continue
