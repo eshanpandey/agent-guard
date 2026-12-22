@@ -112,12 +112,16 @@ class _Snapshot:
                     elif os.path.normcase(path) != os.path.normcase(self.own):
                         self.check()
                         self.entries.append({"p": path, "t": "d", "m": stat.S_IMODE(info.st_mode)})
+                        cut = False
                         with os.scandir(long_path(path)) as inside:
                             for e in inside:
                                 queue.append((os.path.join(path, e.name), e.name, False))
                                 if len(queue) > MAX_FILES * 4 or time.monotonic() > self.deadline:
+                                    cut = True
                                     break
                         self.check()
+                        if cut:
+                            self.stopped = f"over the limit of {MAX_FILES} files"
                 elif stat.S_ISREG(info.st_mode):
                     self.check()
                     self.file(path, info)
@@ -182,7 +186,7 @@ def _git_binary(cwd: str) -> str | None:
 def _run_git(git: str, job: GitJob, deadline: float, extra: list[str], *args: str) -> bytes:
     """Read-only: no index refresh, and nothing the repository's config names gets run."""
     cmd = [git, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", *extra, *args]
-    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    env = {**os.environ, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"}
     left = max(deadline - time.monotonic(), 0.05)
     done = subprocess.run(cmd, cwd=job.folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=left)
     if done.returncode not in (0, 1):
@@ -197,8 +201,10 @@ def git_files(job: GitJob, deadline: float) -> list[str]:
         raise OSError("git was not found")
     try:
         top = os.fsdecode(_run_git(git, job, deadline, [], "rev-parse", "--show-toplevel")).strip()
-    except OSError:
-        return []       # not a repository: the command will fail too
+    except OSError as exc:
+        if "not a git repository" in str(exc):
+            return []       # the command will fail too
+        raise
     if not top:
         return []
     # A repository can name programs for git to run on file contents. Switch those off before asking.
@@ -206,6 +212,8 @@ def git_files(job: GitJob, deadline: float) -> list[str]:
     off: list[str] = []
     for name in filter(None, names.split(b"\0")):
         key = os.fsdecode(name)
+        if "=" in key:      # `-c` would read it as another setting and leave the filter on
+            raise OSError("a filter in the repository's config can't be switched off")
         off += ["-c", key + ("=false" if key.endswith(".required") else "=")]
     args = ["status", "--porcelain=v1", "-z", "--no-renames", "--ignore-submodules=all",
             "--untracked-files=all" if job.untracked or job.ignored else "--untracked-files=no"]

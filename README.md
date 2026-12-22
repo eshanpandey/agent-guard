@@ -273,7 +273,7 @@ Restoring never replaces a file that exists unless you type `overwrite`, and it 
 
 It is a second chance, not a backup:
 
-* **Limits per call:** 1 second, 100 MB, 3,000 files and folders, 50 MB for one file. A copy that hits one is reported as partial or not saved.
+* **Limits per call:** 1 second, 100 MB, 3,000 files and folders, 50 MB for one file. A copy that hits one is reported as partial or not saved. On GitHub's Windows runners, 1,000 small files took 0.4 to 0.8 seconds, so there the time limit is the one you meet; on Linux, 3,000 took under 0.1 seconds.
 * **Kept for:** 7 days, at most 500 MB and 300 snapshots; the oldest go first.
 * **Not covered:** programs RogueStop doesn't know delete or write files (a build script, `npm run clean`); paths that are only known when the command runs; edits inside a file by an editing tool; databases, cloud resources and remote machines; files inside containers.
 * **Not restored from git:** commits, branches and stashes (try `git reflog`), and the staged version of a file that differs from the one on disk.

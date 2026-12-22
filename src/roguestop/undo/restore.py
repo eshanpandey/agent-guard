@@ -61,6 +61,8 @@ def _list(command: str) -> int:
 def _state(entry: dict[str, Any]) -> str:
     """"missing", "same", "differs", or why it can't be put back."""
     path = entry["p"]
+    if not os.path.isabs(path):
+        return "it is not a full path"
     parent = os.path.dirname(path)
     while not os.path.lexists(long_path(parent)):
         parent = os.path.dirname(parent)
@@ -80,10 +82,13 @@ def _state(entry: dict[str, Any]) -> str:
         return "same" if stat.S_ISLNK(info.st_mode) and os.readlink(long_path(path)) == entry["to"] else "differs"
     if not stat.S_ISREG(info.st_mode) or info.st_size != entry["n"]:
         return "differs"
-    with open(long_path(path), "rb") as fh:
-        digest = hashlib.sha256()
-        while chunk := fh.read(1024 * 1024):
-            digest.update(chunk)
+    digest = hashlib.sha256()
+    try:
+        with open(long_path(path), "rb") as fh:
+            while chunk := fh.read(1024 * 1024):
+                digest.update(chunk)
+    except OSError:
+        return "it can't be read"
     return "same" if digest.hexdigest() == entry["h"] else "differs"
 
 
@@ -142,7 +147,9 @@ def _restore(identity: str) -> int:
         return 1
     logged = [r.get("undo") or {} for r in AuditLog().records()]
     known = [u.get("manifest") for u in logged if u.get("id") == identity]
+    shown = _SHOWN
     if known and digest not in known:
+        shown = len(manifest["entries"])      # list every path: any of them may be new
         print("WARNING: this saved copy has been changed since it was made. Check each path before going on.")
 
     states = [(e, _state(e)) for e in manifest["entries"]]
@@ -155,10 +162,10 @@ def _restore(identity: str) -> int:
     for title, rows in (("Gone, to be restored", missing), ("Changed since, replaced only if you say so", differs)):
         if rows:
             print(f"{title} ({len(rows)}):")
-            for e in rows[:_SHOWN]:
+            for e in rows[:shown]:
                 print("  " + _text(e["p"]))
-            if len(rows) > _SHOWN:
-                print(f"  ...and {len(rows) - _SHOWN} more")
+            if len(rows) > shown:
+                print(f"  ...and {len(rows) - shown} more")
     for e, why in blocked[:_SHOWN]:
         print(f"Left alone, {why}: {_text(e['p'])}")
     if not missing and not differs:

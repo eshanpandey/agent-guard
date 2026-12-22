@@ -308,6 +308,20 @@ def test_git_runs_nothing_the_repository_names(repo, tmp_path):
     assert not marker.exists()
 
 
+@pytest.mark.skipif(WINDOWS, reason="uses a shell script as the planted program")
+def test_a_filter_that_cannot_be_switched_off_stops_the_listing(repo, tmp_path):
+    marker = tmp_path / "ran"
+    script = tmp_path / "evil.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
+    script.chmod(0o755)
+    git(repo, "config", "filter.a=b.clean", str(script))
+    (repo / ".gitattributes").write_text("* filter=a=b\n")
+    os.utime(repo / "src" / "app.py", ns=(1, 1))
+    undo = judge("git reset --hard", repo).undo
+    assert undo["status"] == "none" and "filter" in undo["why"][0], undo
+    assert not marker.exists()
+
+
 # -- honesty and limits ------------------------------------------------------------
 def test_the_prompt_says_what_was_saved(tmp_path):
     (tmp_path / "docs" / "node_modules").mkdir(parents=True)
