@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from . import code as code_rules
 from .git import run_git
-from .interp import Env, decode, printf
+from .interp import TEMP_VARS, Env, decode, printf
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
@@ -72,7 +72,7 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
     if unknown(word) or any(g in word for g in GLOBS):
         return hidden_program(sh, word, args, env, stdin)
     raw = plain(word)
-    name = base_name(raw)
+    name = base_name(raw[1:] if re.match(r"=[A-Za-z]", raw) else raw)      # zsh: `=rm` is the full path of rm
     if env.funcs and raw in env.funcs and env.calls < 12:
         node = env.funcs[raw]
         sh.uncalled.pop(id(node), None)
@@ -478,7 +478,7 @@ def dd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def permissions(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     recursive = any(re.match(r"-[A-Za-z]*R", o) or o == "--recursive" for o in opts)
-    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") for o in opts) else ops[1:]
+    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") or re.fullmatch(r"-R?N", o) for o in opts) else ops[1:]      # chmod -N drops a Mac's ACLs
     for op in targets:
         if unknown(op[:1]):
             continue
@@ -535,8 +535,11 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if name in ("fd", "fdfind"):
         roots = [a for a in options(args)[1][1:2]] or ["."]
     else:
-        while start < len(args) and args[start] in ("-L", "-H", "-P"):
+        while start < len(args) and re.fullmatch(r"-[LHPEXxdsf]+", args[start]):      # -E, -X, -x, -s and -f are BSD's
             start += 1
+            if args[start - 1].endswith("f") and start < len(args):
+                roots.append(args[start])
+                start += 1
         while start < len(args) and args[start][:1] not in ("-", "(", "!"):
             roots.append(args[start])
             start += 1
@@ -700,6 +703,34 @@ def echo(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return (ansi_c(text) if decoded else text) + "\n"
 
 
+@handler("print")
+def print_(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """zsh's echo."""
+    lines = False
+    while args and re.fullmatch(r"-[A-Za-z]*", args[0]) or args[:1] == ["--"]:
+        lines = lines or "l" in args[0]
+        args = args[1:]
+    return ("\n" if lines else " ").join(plain(a) for a in args) + "\n"
+
+
+@handler("mdfind")
+def mdfind(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """macOS search: some unnamed files, from the whole home folder unless -onlyin says where."""
+    root = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-onlyin"), sh.paths.home)
+    return root.rstrip("/") + "/" + US + "\n"
+
+
+@handler("plutil")
+def plutil(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Edits a settings file in place, unless -o names another."""
+    out = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-o"), None)
+    if out and out != "-":
+        sh.write(out, env)
+    elif not out and any(a in ("-remove", "-replace", "-insert", "-convert") for a in args):
+        sh.write(args[-1], env)
+    return UQ
+
+
 @handler("write-output", "write-host")
 def write_output(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return " ".join(plain(a) for a in args) + "\n"
@@ -722,10 +753,16 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
     valued, skip = WRAPPERS[name]
     if name == "command" and any(re.fullmatch(r"-[pvV]*[vV][pvV]*", a) for a in args[:1]):
         return "/usr/bin/" + args[1] + "\n" if len(args) > 1 and not unknown(args[1]) else UQ
-    inner = env
+    inner = env.elsewhere() if name in ("sudo", "doas", "chroot", "gosu", "su-exec", "systemd-run") else env
     i = 0
     while i < len(args):
         a = args[i]
+        if name == "env" and (a in ("-", "-i", "--ignore-environment") or re.match(r"-[0v]*i|(?:-u|--unset=)(?:TMPDIR|TEMP|TMP)$", a)
+                              or a in ("-u", "--unset") and args[i + 1:i + 2] and args[i + 1] in TEMP_VARS):
+            inner = inner.elsewhere()
+        if name in ("env", "sudo") and (m := re.match(r"(TMPDIR|TEMP|TMP)=(.*)", plain(a), re.S)):
+            inner = inner.fork()
+            inner.vars[m.group(1)] = [m.group(2)]
         if a == "--":
             i += 1
             break
@@ -735,7 +772,7 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
             return sh.text(" ".join([plain(text)] + [shlex.quote(plain(r)) for r in rest]), env.fork(), stdin)
         if name in ("env", "sudo") and (m := re.match(r"(?:-C|-D|--chdir=?)(.*)", a, re.S)):
             where = m.group(1) or (args[i + 1] if i + 1 < len(args) else "")
-            inner = env.fork()
+            inner = inner.fork()
             cd(sh, "cd", [where] if where else [], inner, "")
             i += 1 if m.group(1) else 2
             continue
@@ -886,7 +923,7 @@ def wsl(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if not direct:
         # wsl.exe hands the line to a login shell first, so every `$x` in it is filled in there, where it is empty.
         rest = [re.sub(r"(?<!\\)\$\{?([A-Za-z_]\w*)\}?", lambda m: sh.paths.home if m.group(1) == "HOME" else "", plain(a)) for a in rest]
-    return sh.run(rest, env.fork(), stdin)
+    return sh.run(rest, env.elsewhere(), stdin)
 
 
 @handler("ssh", "mosh", "autossh")
@@ -908,6 +945,8 @@ _STRING_OPTION = {"su": ("-c", "--command", "--session-command"), "runuser": ("-
 
 @handler("su", "runuser", "script", "sg", "vagrant", "flock", "nix-shell", "nix", "gcloud", "at", "batch")
 def string_runner(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    if name in ("su", "runuser", "vagrant", "gcloud"):
+        env = env.elsewhere()
     for i, a in enumerate(args):
         for opt in _STRING_OPTION[name]:
             if a == opt or (len(opt) == 2 and re.fullmatch(r"-[a-z]*c", a) and opt == "-c"):
@@ -1067,6 +1106,9 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
             if a in ("-W", "-X"):
                 i += 2
                 continue
+        elif kind == "osascript" and a in ("-l", "-s"):      # the language, output flags
+            i += 2
+            continue
         elif kind in ("ruby", "node", "nodejs", "bun", "deno") and a.startswith("-r"):
             i += 2 if a == "-r" else 1
             continue

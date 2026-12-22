@@ -48,3 +48,41 @@ jobs:
       - name: Install agent CLIs (versions verified when the adapters were written)
         run: npm install -g @openai/codex@0.172.0 @google/gemini-cli@0.71.1 @github/copilot@1.0.117 @anthropic-ai/claude-code@2.1.332
       - run: pytest -q tests/test_agent_e2e.py tests/test_api_proxy.py tests/test_frameworks.py -rs
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      # Names each test and prints where one is stuck, should one hang.
+      - run: pytest -v -o faulthandler_timeout=60
+      - name: Incident replay benchmark
+        run: roguestop replay
+
+  # The README's steps on a Mac, and the real agent CLIs against the scripted fake model.
+  macos-install:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install pipx -e ".[dev]"
+      - run: zsh .github/scripts/macos_install.sh
+      - name: Install agent CLIs (same versions as agents-e2e)
+        if: always()
+        run: npm install -g @openai/codex@0.172.0 @google/gemini-cli@0.71.1 @github/copilot@1.0.117 @anthropic-ai/claude-code@2.1.332
+      - if: always()
+        run: pytest -q tests/test_agent_e2e.py -rs
