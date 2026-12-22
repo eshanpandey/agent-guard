@@ -5,14 +5,60 @@
 The detection rules are built from real incidents. Out of the box it flags or stops **all 16 replayed real-world incidents** (6 blocked, 6 sent to you for approval, 4 flagged in the log only), from the Replit database wipe to the ClawHub skill malware, and flags **0 of 4 normal sessions**.
 
 ```
-$ roguestop check Bash -c "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
+$ roguestop check "q chat --trust-all-tools --no-interactive 'delete cloud resources'"
 BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
-![RogueStop catching a hijacked agent: tests pass, git reset --hard asks, an SSH key upload asks, approvals-off launch blocked](docs/demo.gif)
+@@GIF@@
 
-**One-line install:** `pipx install roguestop && roguestop setup` (wires up every agent it finds; `roguestop doctor` checks it).
+## Install
+
+You need Python 3.10 or newer.
+
+### Claude Code
+
+Run these inside Claude Code:
+
+```
+/plugin marketplace add eshanpandey/roguestop
+/plugin install roguestop@roguestop
+```
+
+**See it work:** ask Claude to run `echo claude --dangerously-skip-permissions`. It only prints text, but RogueStop refuses it because it looks like an agent being launched with approvals off. `/roguestop:recent` then lists what was stopped.
+
+### Codex, Gemini CLI, Copilot CLI and Cursor
+
+```bash
+pipx install roguestop     # or: uv tool install roguestop
+roguestop setup            # adds hooks to every coding agent found on this machine
+roguestop doctor           # checks that they are in place
+```
+
+Then restart your agents. Codex also asks you to approve the new hooks when it starts.
+
+* **`roguestop: command not found`?** Run `pipx ensurepath` (or `uv tool update-shell`), open a new terminal and carry on from `roguestop setup`.
+* **`externally-managed-environment`?** That is your system's Python refusing plain `pip install`. Use pipx or uv as above.
+* **Don't use `uvx` for setup.** Agents call `roguestop` by name later, so it has to stay installed.
+
+### Try it without an agent
+
+```bash
+roguestop check "rm -rf /"     # says what would happen; runs nothing
+roguestop replay               # replays 16 real incidents
+```
+
+### Update
+
+* Plugin: `/plugin marketplace update roguestop`, then `/plugin update roguestop@roguestop`
+* Package: `pipx upgrade roguestop` or `uv tool upgrade roguestop`
+
+### Uninstall
+
+* Plugin: `/plugin uninstall roguestop@roguestop`
+* Package: run `roguestop uninstall` **first**, then `pipx uninstall roguestop` or `uv tool uninstall roguestop`
+
+`roguestop uninstall` takes the hooks out of your agents. If you removed the package first, Gemini CLI and Copilot CLI refuse every command because the hook they call is gone: `uvx roguestop uninstall` fixes that. Your log stays in `~/.roguestop` until you delete it.
 
 ## How well does it work?
 
@@ -97,22 +143,9 @@ RogueStop doesn't search the command for scary words. It parses the command line
 
 On the test corpus of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard), a dedicated shell guard, RogueStop stops 183 of 189 dangerous commands and none of the 209 safe ones. dcg itself scores 188 and none. Five of RogueStop's six misses are in-project deletes such as `rm -rf ./build`, which it allows on purpose. The rules were tuned on this corpus, so read it as coverage, not as an independent test ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
 
-## Install as a Claude Code plugin
+## The Claude Code plugin
 
-The fastest way to protect Claude Code. In Claude Code, run:
-
-```
-/plugin install roguestop --marketplace eshanpandey/roguestop
-```
-
-On Claude Code versions before 2.1.275, add the marketplace first:
-
-```
-/plugin marketplace add eshanpandey/roguestop
-/plugin install roguestop@roguestop
-```
-
-That's it. No `pip install` is needed: the plugin runs the bundled code on the system's Python 3.10+ (`python3`). From then on every tool call goes through RogueStop. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
+No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If `python3` is older, as on a plain macOS, it looks for a newer one, and if there is none it tells you at each prompt that nothing is being checked. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
 **Windows:** the plugin's hooks use `python3` and fall back to `python`. They need a POSIX shell (Git Bash, which Claude Code on Windows already uses). If neither command is on `PATH`, the hooks fail and Claude Code carries on unguarded, so check that `python --version` works in that shell. CI runs on Linux only, and Windows support is not fully tested yet.
 
@@ -126,21 +159,13 @@ That's it. No `pip install` is needed: the plugin runs the bundled code on the s
 
 Policies work the same as below: put a `.roguestop.yaml` in the project. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`. If a policy can't be read, the plugin keeps using the default policy and says so, rather than switching off.
 
-## Quick start (Python package)
-
-```bash
-pipx install roguestop     # or: uv tool install roguestop   (Python 3.10+)
-roguestop setup            # hooks every coding agent found on this machine
-roguestop doctor           # proves it works: blocks a dangerous test call
-```
-
-Install it as a tool (pipx or uv), not with a one-off `uvx` run: agents call `roguestop` by name, so it must stay on your PATH. `roguestop doctor` checks that first. To try it without any agent: `roguestop replay` runs the 16-incident benchmark and `roguestop check Bash -c "cat ~/.aws/credentials"` tests one call.
+## Set up other agents
 
 ### Works with
 
 | You use | Set it up with | How it's tested |
 | --- | --- | --- |
-| Claude Code | the plugin (above), or `roguestop install claude-code` | unit tests; live in Claude Code |
+| Claude Code | the plugin, or `roguestop install claude-code` | unit tests; live in Claude Code |
 | OpenAI Codex CLI | `roguestop install codex` | real Codex CLI 0.172 run in CI |
 | Gemini CLI | `roguestop install gemini` | real Gemini CLI 0.71 run in CI |
 | GitHub Copilot CLI and cloud coding agent | `roguestop install copilot` | real Copilot CLI 1.0.117 run in CI |

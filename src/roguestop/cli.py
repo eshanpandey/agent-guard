@@ -13,7 +13,7 @@ from .audit import AuditLog, home
 from .engine import Engine
 from .models import Decision, Severity, ToolCall
 from .policy import default_policy_text, load as load_policy
-from .report import OWASP_AGENTIC, RULES, build, render
+from .report import OWASP_AGENTIC, RULES, build, describe_args, render
 
 _COLORS = {"allow": "green", "flag": "yellow", "ask": "magenta", "block": "red"}
 _SEV_COLORS = {"info": "white", "low": "cyan", "medium": "yellow", "high": "magenta", "critical": "red"}
@@ -25,17 +25,51 @@ def main() -> None:
     """RogueStop: detect and stop rogue AI agent behaviour."""
 
 
+_SHELL_TOOLS = {"bash", "shell", "powershell"}
+
+
+def _check_target(words: tuple[str, ...], args_json: str | None, command: str | None) -> tuple[str, dict]:
+    """What `roguestop check` was asked about: a shell command on its own, or a tool name and its input."""
+    if len(words) > 2:
+        raise click.UsageError('Put the command in quotes: roguestop check "rm -rf build"')
+    if args_json is None and command is None:
+        if not words:
+            raise click.UsageError('Say what to check, e.g. roguestop check "rm -rf build"')
+        if len(words) == 1:
+            if words[0].lower() in _SHELL_TOOLS:
+                raise click.UsageError(f'Add the command: roguestop check {words[0]} "rm -rf build"')
+            return "Bash", {"command": words[0]}
+    elif len(words) > 1:
+        raise click.UsageError("Give the tool's input once: as the second word, with -c, or with --args.")
+    tool = words[0] if words else "Bash"
+    given = words[1] if len(words) == 2 else None
+    if given is not None and given.lstrip().startswith("{"):
+        given, args_json = None, given
+    try:
+        args = json.loads(args_json or "{}")
+    except ValueError as exc:
+        raise click.UsageError(f"The tool's input is not valid JSON: {exc}")
+    if not isinstance(args, dict):
+        raise click.UsageError('The tool\'s input must be a JSON object, e.g. \'{"file_path": "a.txt"}\'')
+    if given is not None or command is not None:
+        args["command"] = given if given is not None else command
+    return tool, args
+
+
 @main.command()
-@click.argument("tool")
-@click.option("--args", "args_json", default="{}", help='Tool arguments as JSON, e.g. \'{"command": "rm -rf ~"}\'.')
-@click.option("--command", "-c", help="Shortcut for a shell tool's command argument.")
+@click.argument("what", nargs=-1, metavar="COMMAND | TOOL INPUT")
+@click.option("--args", "args_json", help='Tool arguments as JSON, e.g. \'{"command": "rm -rf ~"}\'.')
+@click.option("--command", "-c", help="A shell command (same as giving it as the only word).")
 @click.option("--policy", type=click.Path(exists=True), help="Policy file to use.")
 @click.option("--json", "as_json", is_flag=True, help="Print the verdict as JSON.")
-def check(tool: str, args_json: str, command: str | None, policy: str | None, as_json: bool) -> None:
-    """Evaluate a single tool call and print the verdict."""
-    args = json.loads(args_json)
-    if command:
-        args["command"] = command
+def check(what: tuple[str, ...], args_json: str | None, command: str | None, policy: str | None, as_json: bool) -> None:
+    """Say what RogueStop would do with a call, without running it.
+
+    \b
+    roguestop check "rm -rf /"
+    roguestop check Read '{"file_path": "~/.ssh/id_rsa"}'
+    """
+    tool, args = _check_target(what, args_json, command)
     verdict = Engine(load_policy(policy)).evaluate(ToolCall(tool=tool, args=args, agent="cli", cwd=str(Path.cwd())))
     if as_json:
         click.echo(json.dumps(verdict.to_dict(), indent=2))
@@ -147,16 +181,60 @@ def install_copilot(user: bool) -> None:
 @click.option("--project", is_flag=True, help="Hook this folder only, instead of every project for your user.")
 def setup_cmd(agents: tuple[str, ...], project: bool) -> None:
     """Hook every coding agent found on this machine (or only the ones you name)."""
-    from .setup import setup
+    from .integrations.registry import get
+    from .setup import OK, path_check, setup
+    on_path = path_check()
+    if "uvx" in on_path.detail:
+        raise click.ClickException("`uvx` runs a temporary copy that your agents can't find later. "
+                                   "Run `uv tool install roguestop`, then `roguestop setup`.")
     rows = setup(list(agents) or None, user=not project, cwd=Path.cwd())
     for agent, outcome, path in rows:
-        colour = {"installed": "green", "already installed": "green", "not found": "white"}[outcome]
+        colour = {"not found": "white", "unreadable": "red"}.get(outcome, "green")
         where = f"  {path}" if path else ""
         click.echo(f"{agent.label:<20} " + click.style(outcome, fg=colour) + where)
+    unreadable = [(a, p) for a, o, p in rows if o == "unreadable"]
+    for agent, path in unreadable:
+        click.secho(f"\n{agent.label} is NOT protected: {path} is not plain JSON (comments or a trailing comma?). "
+                    f"It was left as it is. Fix it, then run `roguestop setup {agent.key}`.", fg="red")
     if any(o == "installed" for _, o, _ in rows):
+        for agent, outcome, _ in rows:
+            note = get(agent.key).post_install_note if outcome == "installed" and agent.key != "claude-code" else ""
+            if note:
+                click.echo(f"\n{note}")
         click.echo("\nRestart your agents to load the hooks, then run `roguestop doctor` to confirm.")
     elif all(o == "not found" for _, o, _ in rows):
         click.echo("\nNo supported agent found. Name one: `roguestop setup claude-code`.")
+    if on_path.status != OK:
+        click.secho(f"\nWarning: {on_path.label}: {on_path.detail}", fg="yellow")
+    if unreadable:
+        sys.exit(1)
+
+
+@main.command("uninstall")
+@click.argument("agents", nargs=-1, type=click.Choice(["claude-code", "codex", "gemini", "cursor", "copilot"]))
+def uninstall_cmd(agents: tuple[str, ...]) -> None:
+    """Remove RogueStop's hooks from every agent (or only the ones you name).
+
+    Run this before removing the package: a leftover hook makes some agents refuse every command.
+    Covers your user settings and the current folder. Your log and policy files are kept.
+    """
+    from .setup import plugin_enabled, uninstall
+    rows = uninstall(list(agents) or None, Path.cwd())
+    for agent, outcome, path in rows:
+        click.echo(f"{agent.label:<20} " + click.style(outcome, fg="green" if outcome == "removed" else "red") + f"  {path}")
+    unreadable = [p for _, o, p in rows if o == "unreadable"]
+    if not rows:
+        click.echo("No RogueStop hooks found in your user settings or this folder.")
+    for path in unreadable:
+        click.secho(f"\nCould not edit {path}. Remove the entries that run `roguestop hook` by hand.", fg="red")
+    if (not agents or "claude-code" in agents) and plugin_enabled(Path.cwd()):
+        click.echo("\nThe Claude Code plugin is still on. Remove it in Claude Code: /plugin uninstall roguestop@roguestop")
+    if not agents:
+        click.echo("\nIf you ran `roguestop install` inside other projects, run this in each of them too."
+                   "\nThen remove the package: `pipx uninstall roguestop` or `uv tool uninstall roguestop`."
+                   f"\nYour log and settings stay in {home()}; delete that folder if you don't want them.")
+    if unreadable:
+        sys.exit(1)
 
 
 @main.command("doctor")
@@ -168,7 +246,13 @@ def doctor_cmd() -> None:
     for c in checks:
         click.echo(f"[{marks[c.status]}] {c.label}: {c.detail}")
     failed = [c for c in checks if c.status == FAIL]
-    click.echo("\n" + ("Everything needed is working." if not failed else f"{len(failed)} problem(s) to fix."))
+    warned = [c for c in checks if c.status not in (OK, FAIL)]
+    if failed:
+        click.echo(f"\n{len(failed)} problem(s) to fix.")
+    elif warned:
+        click.echo(f"\nWorking, with {len(warned)} warning(s) above to look at.")
+    else:
+        click.echo("\nEverything is working.")
     sys.exit(1 if failed else 0)
 
 
@@ -263,6 +347,9 @@ def log_tail(n: int, path: str | None, min_severity: str) -> None:
     for r in recs[-n:]:
         click.echo(f"{r['ts']}  {click.style(r['decision'].upper(), fg=_COLORS.get(r['decision'], 'white')):<15} "
                    f"{r['tool']:<16} {r['findings'][0]['message']}")
+        shown = describe_args(r.get("args"))
+        if shown:
+            click.echo(f"    {shown}")
 
 
 @main.command()
