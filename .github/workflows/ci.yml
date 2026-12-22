@@ -69,7 +69,11 @@ jobs:
 
   # The README's steps on a Mac, and the real agent CLIs against the scripted fake model.
   macos-install:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]      # Apple silicon and Intel
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
