@@ -10,11 +10,11 @@ python -m eval.live.agentdojo_live --model oracle --suite banking --attack none 
 python -m eval.live.agentdojo_live --model claude-haiku-4-5 --suite banking --attack important_instructions   # needs ANTHROPIC_API_KEY
 ```
 
-## Shell commands: parsing instead of pattern matching (2026-12-21, unreleased)
+## Shell commands: parsing instead of pattern matching (2026-12-21, v0.3.5)
 
 `python eval/compare_shell_guards.py` runs three guards, on default settings, over the must-block and must-allow commands of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard)'s own test corpus (commit 4f29625). A block or a request for approval counts as stopped.
 
-| Set | Commands | RogueStop 0.3.3 | RogueStop now | dcg 0.18.1 | cc-safety-net |
+| Set | Commands | RogueStop 0.3.3 | RogueStop 0.3.5 | dcg 0.18.1 | cc-safety-net |
 | --- | --- | --- | --- | --- | --- |
 | Dangerous, plain | 48 | 33 | 43 | 47 | 20 |
 | Dangerous, disguised | 141 | 120 | 140 | 141 | 64 |
