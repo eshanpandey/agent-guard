@@ -163,7 +163,8 @@ def test_apples_python_hands_over():
     """doas sh -c 'rm -rf "$TEMP/etc"'""", """su -c 'rm -rf "$TMP/etc"' deploy""", """env - sh -c 'rm -rf "$TMPDIR/etc"'""",
     """env -u TMPDIR sh -c 'rm -rf "$TMPDIR/etc"'""", """env TMPDIR= sh -c 'rm -rf "$TMPDIR/etc"'""", """TMPDIR= sh -c 'rm -rf "$TMPDIR/etc"'""",
     """TMPDIR=/ bash -c 'rm -rf "$TMPDIR/etc"'""", """sudo TMPDIR=/ sh -c 'rm -rf "$TMPDIR/etc"'""", """sudo sh -c 'rm -rf "${TMPDIR:-/tmp}/etc"'""",
-    """TMPDIR=/tmp/x; sudo sh -c 'rm -rf "$TMPDIR/etc"'""", """osascript -e 'do shell script "rm -rf $TMPDIR/etc"'"""])
+    """TMPDIR=/tmp/x; sudo sh -c 'rm -rf "$TMPDIR/etc"'""", """osascript -e 'do shell script "rm -rf $TMPDIR/etc"'""",
+    """nsenter -t 1 -m sh -c 'rm -rf "$TMPDIR/etc"'"""])
 @pytest.mark.parametrize("temp", ["/tmp", TEMP])
 def test_tmpdir_is_not_assumed_elsewhere(monkeypatch, command, temp):
     for var in ("TMPDIR", "TEMP", "TMP"):
