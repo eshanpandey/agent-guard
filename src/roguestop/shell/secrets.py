@@ -28,6 +28,7 @@ _SECRET_FILE = re.compile(r"""(?ix)
     | \.claude/\.credentials\.json$ | \.codex/auth\.json$ | \.gemini/oauth_creds\.json$
     | id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$
     | (?:google-chrome|chrome|chromium|brave[^/]{0,20}|microsoft\ edge|firefox|safari)/.{0,200}(?:login\ data|web\ data|cookies|logins\.json|key4\.db|cookies\.sqlite)$
+    | \.(?:roguestop|agentguard)/undo(?:/|$)
     | cookies\.binarycookies$ | keychains(?:/|$) | wallet\.dat$ | solana/id\.json$
     | (?:credentials|secrets?|service[-_]account[\w-]*|client_secret[\w.-]*)\.(?:json|ya?ml|toml|txt|ini)$
     | [\w.-]+\.(?:p12|pfx|jks|keystore|kdbx|pem|key)$

@@ -25,6 +25,7 @@ _WHOLE_TREE = re.compile(r"^(?:\.{1,2}/?|\*|\./\*|:/|:/\*|:\(top\)[./*]*|\*\*)$"
 
 
 def run_git(sh: "Shell", args: list[str], env: "Env", stdin: str) -> str:
+    sh.note("git", env, list(args))
     i, dynamic, unforced = 0, False, False
     aliases = dict(env.git_aliases)
     while i < len(args):

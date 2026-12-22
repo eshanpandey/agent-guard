@@ -110,6 +110,11 @@ def cmd_allow(args):
     return run(args.code, args.always, args.list, args.remove)
 
 
+def cmd_undo(args):
+    from roguestop.undo.restore import run
+    return run(args.id)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="roguestop-lite")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -135,6 +140,9 @@ def main(argv=None):
     w.add_argument("--list", action="store_true")
     w.add_argument("--remove", metavar="CODE")
     w.set_defaults(fn=cmd_allow)
+    u = sub.add_parser("undo")
+    u.add_argument("id", nargs="?")
+    u.set_defaults(fn=cmd_undo)
     a = p.parse_args(argv)
     return a.fn(a)
 

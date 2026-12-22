@@ -435,6 +435,7 @@ def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) 
 _SECRET_PATHS_HIGH = re.compile(
     r"(?:(?:~|\$HOME|/home/[^/\s]+|/Users/[^/\s]+|/root)/|(?<![\w*])/?)\.(?:(?:ssh|aws|gnupg|kube|azure|password-store)(?=[/\s\"':;|)]|$)"
     r"|docker/config\.json|git-credentials|netrc|npmrc|pypirc|pgpass|vault-token|config/(?:gh/hosts\.yml|gcloud/|op/|rclone/)"
+    r"|(?:roguestop|agentguard)/undo(?=[/\s\"':;|)]|$)"
     r"|claude/\.credentials|codex/auth\.json|gemini/oauth_creds|terraform\.d/credentials|cargo/credentials)"
     r"|(?i:(?:chrome|chromium|brave[^/\n]{0,20}|microsoft edge|firefox)/[^\n]{0,200}?(?:login data|web data|cookies|logins\.json|key4\.db))"
     r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain|Cookies\.binarycookies"

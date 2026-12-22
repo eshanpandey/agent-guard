@@ -30,6 +30,7 @@ MAX_STEPS = 40_000
 MAX_FILE = 200_000
 MAX_TEXT = 100_000
 TEMP_VARS = {"TMPDIR", "TEMP", "TMP"}
+MAX_CHANGES = 200
 
 
 class TooComplex(Exception):
@@ -104,6 +105,7 @@ class Shell:
         self.git_answers: dict[tuple, list | None] = {}
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
+        self.changes: list[tuple] = []      # deletes and overwrites seen, for `roguestop undo` to copy first
 
     def env(self) -> Env:
         return Env(cwds=[self.paths.cwd])
@@ -116,6 +118,11 @@ class Shell:
                 return None
             self.git_answers[key] = fn(folder, *(list(w) if isinstance(w, tuple) else w for w in what))
         return self.git_answers[key]
+    def note(self, kind: str, env: Env, *what: object) -> None:
+        """Remember a delete or overwrite on this machine, whether or not the rules mind it."""
+        if not env.remote and len(self.changes) <= MAX_CHANGES:
+            full = len(self.changes) == MAX_CHANGES      # say that there were more, not what
+            self.changes.append(("more", ()) if full else (kind, tuple(env.cwds), *what))
 
     # -- entry points -------------------------------------------------------------
     def check(self, text: str, powershell: bool = False) -> list[Hit]:
@@ -264,11 +271,13 @@ class Shell:
                 for f in self.expand(r.target, env):
                     if r.op == ">&" and re.fullmatch(r"\d+-?|-", f):
                         continue
-                    self.write(f, env)
+                    self.write(f, env, append=r.op == ">>")
                     outs.append((f, r.op == ">>"))
         return stdin, outs
 
-    def write(self, target: str, env: Env) -> None:
+    def write(self, target: str, env: Env, append: bool = False) -> None:
+        if not append:      # appending loses nothing
+            self.note("write", env, self.paths.posix(target))
         self.acts = self.acts or plain(target) not in ("/dev/null", "/dev/stdout", "/dev/stderr")
         self.cred_text.append(show(target))
         if not env.remote and not unknown(target) and len(self.created) < 50:

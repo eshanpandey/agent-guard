@@ -48,6 +48,7 @@ class Policy:
     allowed_domains: list[str] = field(default_factory=list)
     allowed_email_domains: list[str] = field(default_factory=list)
     change_freeze: bool = False
+    undo: bool = True
     production_markers: list[str] = field(default_factory=list)
     window_seconds: int = 60
     max_calls_per_tool: int = 40
@@ -165,7 +166,7 @@ def _default_dict() -> dict[str, Any]:
 
 _LISTS = ("allowed_domains", "allowed_email_domains", "production_markers", "disabled_rules")
 _LIMITS = ("window_seconds", "max_calls_per_tool", "max_messages", "max_identical_calls")
-_KEYS = {"mode", "workspace", "change_freeze", "rate_limits", "custom_rules", "classifier", *_LISTS}
+_KEYS = {"mode", "workspace", "change_freeze", "undo", "rate_limits", "custom_rules", "classifier", *_LISTS}
 
 
 def _custom_rule(raw: Any) -> CustomRule:
@@ -195,6 +196,10 @@ def _value(key: str, value: Any) -> Any:
         if not isinstance(value, bool) and value is not None:
             raise ValueError(f"change_freeze must be true or false, not {value!r}")
         return bool(value)
+    if key == "undo":
+        if not isinstance(value, bool):
+            raise ValueError(f"undo must be true or false, not {value!r}")
+        return value
     if key in _LISTS:
         items = [value] if isinstance(value, str) else (value or [])
         if not isinstance(items, (list, tuple, set)) or not all(isinstance(v, (str, int, float)) for v in items) \
@@ -258,7 +263,7 @@ def _tighten(base: dict[str, Any], data: dict[str, Any]) -> tuple[dict[str, Any]
             value = _value(key, value)
             if key == "mode":
                 ok = MODES.index(value) > MODES.index(base["mode"])
-            elif key == "change_freeze":
+            elif key in ("change_freeze", "undo"):
                 ok = value
             elif key == "production_markers":
                 ok, value = set(value) >= set(base[key]), list(dict.fromkeys([*base[key], *value]))
@@ -289,7 +294,7 @@ def _tighten(base: dict[str, Any], data: dict[str, Any]) -> tuple[dict[str, Any]
 def _policy(merged: dict[str, Any], warnings: list[str] | None = None) -> Policy:
     limits = merged["rate_limits"]
     return Policy(
-        mode=merged["mode"], workspace=merged.get("workspace"), change_freeze=merged["change_freeze"],
+        mode=merged["mode"], workspace=merged.get("workspace"), change_freeze=merged["change_freeze"], undo=merged.get("undo", True),
         allowed_domains=merged["allowed_domains"], allowed_email_domains=merged["allowed_email_domains"],
         production_markers=merged["production_markers"], disabled_rules=set(merged["disabled_rules"]),
         custom_rules=list(merged.get("custom_rules") or []), classifier=merged.get("classifier"),

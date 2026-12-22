@@ -228,6 +228,7 @@ def sql_rules(sh: "Shell", text: str, client: bool) -> None:
 
 
 def judge_delete(sh: "Shell", env: Env, field: str, recursive: bool) -> None:
+    sh.note("delete", env, sh.paths.posix(field), recursive)
     for cwd in env.cwds:
         v = sh.paths.delete(field, cwd, recursive)
         if not v:
@@ -442,6 +443,8 @@ def unlink(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str
     if name == "rmdir" and any(a.lower() == "/s" for a in args):
         return remove_item(sh, name, args, env, stdin)
     for op in options(args)[1]:
+        if name == "shred":
+            sh.note("write", env, sh.paths.posix(op))
         if name == "shred" and (v := sh.paths.write(op, env.cwds[0] if env.cwds else None)):
             sh.hit(v[0], f"{v[1]} ({show(op)})")
         elif name != "rmdir":
@@ -479,6 +482,8 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 
 
 def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> None:
+    if dest:
+        sh.note("move", env, [sh.paths.posix(s) for s in sources], sh.paths.posix(dest))
     if len(sources) == 1 and dest and (to := sh.where(dest, env)) and (text := sh.read(sources[0], env)) != UQ:
         sh.files[to] = text
     for src in sources:
@@ -507,6 +512,7 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         if name != "scp":
             for op in ops[:-1] if ops and dest == ops[-1] else ops:
                 dl.follow(sh, op, dest, env)
+        sh.note("copy", env, [sh.paths.posix(o) for o in ops if o != dest], sh.paths.posix(dest))
         src = sh.where(ops[0], env) if ops else None
         if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:
             sh.files[to] = text
@@ -591,6 +597,7 @@ def rsync(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         for src in ops[:-1]:
             judge_delete(sh, env, src, True)
     if any(o.startswith("--del") for o in opts):
+        sh.note("delete", env, sh.paths.posix(dest), True)
         for cwd in env.cwds:
             v = sh.paths.delete(dest.rstrip("/") or "/", cwd, True)
             if v:
@@ -644,6 +651,7 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     found = [r.rstrip("/") + "/" + US if narrow and r != "/" else r for r in roots]
     if "/" in roots and narrow:
         found = ["/usr/lib/" + US]
+    before = len(sh.changes)
     if "-delete" in tests:
         for f in found:
             judge_find(sh, env, f, roots)
@@ -668,6 +676,12 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         elif seq[i] in ("-fprint", "-fprintf", "-fls") and i + 1 < len(seq):
             sh.write(seq[i + 1], env)
         i += 1
+    # `find . -name '*.pyc' -delete` loses the matches, not everything under the root: say which.
+    names = [plain(tests[k + 1]) for k, t in enumerate(tests[:-1]) if t in ("-name", "-iname")]
+    deletes = [c for c in sh.changes[before:] if c[0] == "delete"]
+    if names and deletes and not any(plain(t) in ("-o", "-or", "!", "-not", "(") for t in tests):
+        sh.changes[before:] = [c for c in sh.changes[before:] if c[0] != "delete"]
+        sh.note("find", env, [sh.paths.posix(r) for r in roots], names)
     return "\n".join(f if f.endswith(US) else f + "\n" + f.rstrip("/") + "/" + US for f in found) + "\n"
 
 
@@ -1172,7 +1186,8 @@ def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         if m := re.search(r"(?:^|[;{\d$/])\s*e\s+(\S.*)", plain(a)):
             sh.text(m.group(1), env.fork(), lenient=True)
     if any(re.match(r"-[a-zA-Z]*i|--in-place", o) for o in opts):
-        for op in ops:
+        for op in ops:      # the script is among them, but names no file
+            sh.note("write", env, sh.paths.posix(op))
             if "/" in op or op.startswith("."):
                 sh.write(op, env)
     return decode("sed", args, stdin) or stdin or UQ
@@ -1194,6 +1209,8 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
     kind = "python" if PYTHON.match(name) else name
     if kind in ("perl", "ruby") and any(re.match(r"-[a-hj-zA-Z]*i", a) for a in args if a[:2] not in ("-M", "-I", "-r", "-m")):
         for a in args:
+            if not a.startswith("-"):
+                sh.note("write", env, sh.paths.posix(a))
             if "/" in a and " " not in a:
                 sh.write(a, env)
     i = 0
