@@ -28,6 +28,9 @@ allowed_email_domains: []
 # Set to true during a code freeze: any write to production becomes critical.
 change_freeze: false
 
+# Copy files before a command deletes or overwrites them, so `roguestop undo` can bring them back.
+undo: true
+
 # Words that mark a command or connection string as production.
 production_markers: [prod, production, live-db]
 

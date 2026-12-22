@@ -25,6 +25,7 @@ class Analysis:
     uploads: list[str] = field(default_factory=list)     # hosts that curl or wget send a body to
     web_calls: int = 0       # curl and wget commands that were understood
     read_only: bool = False  # it only looks at files or the git history on this machine
+    changes: list[tuple] = field(default_factory=list)   # deletes and overwrites, see Shell.note
 
 
 def analyse_sql(text: str, workspace: str, cwd: str) -> list[Hit]:
@@ -47,4 +48,5 @@ def analyse(command: str, workspace: str, cwd: str, powershell: bool = False) ->
         complete = False
     except Exception:  # a bug here must not switch the guard off: keep what was found and use the text patterns too
         complete = False
-    return Analysis(shell.hits, "\n".join(shell.cred_text), complete, shell.uploads, shell.web_calls, complete and bool(shell.ran) and not shell.acts)
+    return Analysis(shell.hits, "\n".join(shell.cred_text), complete, shell.uploads, shell.web_calls, complete and bool(shell.ran) and not shell.acts,
+                    shell.changes)

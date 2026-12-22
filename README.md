@@ -258,6 +258,31 @@ With the plugin, type `/roguestop:allow` in Claude Code instead. It lists the co
 
 This covers one exact command in one folder, so allowing `git push -f origin my-branch` doesn't allow any other push or delete. It asks again if the rules see the command doing something new, for example because a script it runs has changed. It can't unblock critical actions, anything that follows injected instructions, or changes to RogueStop itself. Nothing in a project can add to the list, and an agent can't either without getting around the rules: see [Limits](#limits). `rm -rf $DIR`, where the target is only known when it runs, can be allowed once but not always.
 
+## Undo
+
+Before a command that is allowed or asked about deletes, overwrites or resets files, RogueStop copies them to `~/.roguestop/undo`. When it asks, the prompt says whether they were saved.
+
+```bash
+roguestop undo           # what was saved, with ids
+roguestop undo 1a2b3c4d  # put it back; only works in your own terminal
+```
+
+With the plugin, there is nothing called `roguestop` on your PATH. Use the command shown in the prompt.
+
+Restoring never replaces a file that exists unless you type `overwrite`, and it saves the current version first.
+
+It is a second chance, not a backup:
+
+* **Limits per call:** 1 second, 100 MB, 3,000 files and folders, 50 MB for one file. A copy that hits one is reported as partial or not saved.
+* **Kept for:** 7 days, at most 500 MB and 300 snapshots; the oldest go first.
+* **Not covered:** programs RogueStop doesn't know delete or write files (a build script, `npm run clean`); paths that are only known when the command runs; edits inside a file by an editing tool; databases, cloud resources and remote machines; files inside containers.
+* **Not restored from git:** commits, branches and stashes (try `git reflog`), and the staged version of a file that differs from the one on disk.
+* **Left out:** `node_modules`, virtual environments, caches and other folders that can be rebuilt.
+* **Not kept:** owners, extended attributes and hard links. Files in your temp folder outside the project are not copied.
+* **Privacy:** copies are not encrypted and can hold secrets. Only your user account can read them, and they are never uploaded. Delete the `undo` folder to remove them.
+
+Turn it off with `undo: false` in your policy. A project's own policy file can't turn it off.
+
 ## Policy
 
 RogueStop reads up to two policy files, on top of its defaults:
