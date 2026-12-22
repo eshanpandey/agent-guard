@@ -11,6 +11,7 @@ from . import provenance as pv
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
 from .policy import Policy
+from .shell import real, without
 from .state import MemoryStateStore, SessionState
 
 
@@ -211,8 +212,8 @@ class Engine:
             if d.is_shell(call):
                 state.downloads = ctx.shell().downloads
             elif call.tool == "Write" and state.downloads:      # the agent's own text replaces the file
-                written = ctx.absolute(d.target_path(call) or "")
-                state.downloads = [p for p in state.downloads if p != written]
+                cwd = real(call.cwd or ctx.workspace)
+                state.downloads = without(state.downloads, d.target_path(call) or "", ctx.workspace, cwd)
         except Exception:  # the decision is made; a file that could not be noted must not undo it
             pass
         if any(f.rule_id == "credential_access" for f in findings):

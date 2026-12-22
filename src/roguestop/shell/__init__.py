@@ -15,7 +15,7 @@ from .paths import Paths, guarded, real
 from .programs import sql_rules
 from .secrets import on_this_machine
 
-__all__ = ["Analysis", "Hit", "Paths", "analyse", "analyse_sql", "guarded", "on_this_machine", "real"]
+__all__ = ["Analysis", "Hit", "Paths", "analyse", "analyse_sql", "guarded", "on_this_machine", "real", "without"]
 
 
 @dataclass
@@ -35,6 +35,17 @@ def analyse_sql(text: str, workspace: str, cwd: str) -> list[Hit]:
     shell = Shell(Paths(workspace, cwd))
     sql_rules(shell, text, client=True)
     return shell.hits
+
+
+def without(downloads: list[str], path: str, workspace: str, cwd: str) -> list[str]:
+    """The downloaded files, less the one that `path` names."""
+    paths = Paths(workspace, cwd)
+    named = paths.resolve(path, paths.cwd)
+    if named is None:
+        return downloads
+    if paths.windows:
+        return [p for p in downloads if p.lower() != named.lower()]
+    return [p for p in downloads if p != named]
 
 
 def analyse(command: str, workspace: str, cwd: str, powershell: bool = False,
