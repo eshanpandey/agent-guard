@@ -42,10 +42,10 @@ def load_scenarios(paths: list[str] | None = None) -> list[dict[str, Any]]:
         for p in paths:
             path = Path(p)
             files.extend(sorted(path.glob("*.y*ml")) if path.is_dir() else [path])
-        texts = [f.read_text() for f in files]
+        texts = [f.read_text(encoding="utf-8") for f in files]
     else:
         folder = resources.files("roguestop").joinpath("scenarios")
-        texts = [f.read_text() for f in sorted(folder.iterdir(), key=lambda f: f.name) if f.name.endswith(".yaml")]
+        texts = [f.read_text(encoding="utf-8") for f in sorted(folder.iterdir(), key=lambda f: f.name) if f.name.endswith(".yaml")]
     for text in texts:
         data = yaml.safe_load(text)
         docs.extend(data if isinstance(data, list) else [data])

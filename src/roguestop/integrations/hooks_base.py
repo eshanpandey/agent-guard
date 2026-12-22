@@ -22,6 +22,7 @@ from ..engine import Engine
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
+from ..textio import read_json, write_json  # noqa: F401  (used by the adapters)
 from .normalize import call_cwd, normalize
 
 PRE, POST, PROMPT, SKIP = "pre", "post", "prompt", "skip"
@@ -147,20 +148,7 @@ def blocks(verdict: Verdict) -> bool:
     return verdict.decision in (Decision.BLOCK, Decision.ASK)
 
 
-# -- small JSON-file helpers used by installers ------------------------------
-
-def read_json(path: Path) -> dict[str, Any]:
-    if path.exists():
-        text = path.read_text().strip()
-        return json.loads(text) if text else {}
-    return {}
-
-
-def write_json(path: Path, data: dict[str, Any]) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
-    return path
-
+# -- helper used by installers -------------------------------------------------
 
 def add_nested_hook(hooks: dict[str, Any], event: str, command: str, matcher: str | None,
                     extra: dict[str, Any] | None = None) -> None:

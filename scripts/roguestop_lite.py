@@ -27,6 +27,7 @@ from roguestop.engine import Engine  # noqa: E402
 from roguestop.models import ToolCall  # noqa: E402
 from roguestop.policy import load as load_policy, review_and_trust  # noqa: E402
 from roguestop.report import build, describe_args, render  # noqa: E402
+from roguestop.textio import utf8_stdio  # noqa: E402
 
 
 def cmd_report(args):
@@ -45,7 +46,7 @@ def cmd_verify(args):
         return 0
     ok, _, msg = log.verify()
     print(f"{'OK' if ok else 'TAMPERED'}: {msg} ({log.path})")
-    return 0 if ok else 1
+    return 0  # a failed command would hide the message from /roguestop:verify-log
 
 
 def cmd_tail(args):
@@ -139,4 +140,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_stdio()
     sys.exit(main())

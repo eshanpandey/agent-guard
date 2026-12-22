@@ -18,6 +18,7 @@ from ..engine import Engine
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
+from ..textio import read_json, write_json
 from .hooks_base import problem_text
 
 HOOK_COMMAND = "roguestop hook claude-code"
@@ -104,9 +105,7 @@ def run_hook(stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> int:
 
 def install(settings_path: Path) -> Path:
     """Add RogueStop hooks to a Claude Code settings.json, keeping what is there."""
-    settings: dict[str, Any] = {}
-    if settings_path.exists():
-        settings = json.loads(settings_path.read_text() or "{}")
+    settings = read_json(settings_path)
     hooks = settings.setdefault("hooks", {})
     for event in ("UserPromptSubmit", "PreToolUse", "PostToolUse"):
         entries = hooks.setdefault(event, [])
@@ -116,6 +115,4 @@ def install(settings_path: Path) -> Path:
             if event != "UserPromptSubmit":
                 entry["matcher"] = "*"
             entries.append(entry)
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings_path.write_text(json.dumps(settings, indent=2) + "\n")
-    return settings_path
+    return write_json(settings_path, settings)

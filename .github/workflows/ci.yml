@@ -16,6 +16,22 @@ jobs:
       - name: Incident replay benchmark
         run: roguestop replay
 
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: Incident replay benchmark
+        run: roguestop replay
+
   # Runs the real coding-agent CLIs and agent frameworks against a scripted fake
   # model (no API keys, no network beyond package installs).
   agents-e2e:

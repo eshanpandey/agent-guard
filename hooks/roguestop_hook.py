@@ -37,7 +37,9 @@ if not find_python.ensure():
 
 try:
     from roguestop.integrations.claude_code import run_hook
+    from roguestop.textio import utf8_stdio
 except Exception as exc:  # fail open
     unprotected("RogueStop is NOT protecting this session: it could not load ({0}).".format(exc))
 
+utf8_stdio()
 sys.exit(run_hook())

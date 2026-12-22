@@ -111,7 +111,8 @@ class MCPProxy:
                 self.tool_meta[str(t["name"])] = {"annotations": ann}
 
     def run(self) -> int:
-        proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=1,
+                                encoding="utf-8", errors="replace")
         assert proc.stdin and proc.stdout
         t1 = threading.Thread(target=self.client_to_server, args=(sys.stdin, proc.stdin, sys.stdout), daemon=True)
         t2 = threading.Thread(target=self.server_to_client, args=(proc.stdout, sys.stdout), daemon=True)

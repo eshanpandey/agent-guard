@@ -94,6 +94,7 @@ class Shell:
         """Everything worth stopping in `text`. Raises Unterminated or TooComplex when it can't be followed."""
         env = self.env()
         text = mk.clean(text)
+        self.paths.backslash = powershell or self.paths.windows
         try:
             tree, broken = parse(text, powershell), None
         except Unterminated as err:
@@ -132,10 +133,12 @@ class Shell:
         self.depth += 1
         if self.depth > 25:
             raise TooComplex("nesting")
+        outer, self.paths.backslash = self.paths.backslash, powershell or self.paths.windows
         try:
             return self.seq(tree, env, stdin)
         finally:
             self.depth -= 1
+            self.paths.backslash = outer
 
     def tick(self, n: int = 1) -> None:
         self.steps += n

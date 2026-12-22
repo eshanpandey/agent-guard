@@ -67,7 +67,7 @@ def _eligible(call: ToolCall, verdict: Verdict) -> bool:
 
 def _read(path: Path) -> list[dict[str, Any]]:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     return [e for e in data if isinstance(e, dict) and isinstance(e.get("key"), str)] if isinstance(data, list) else []
@@ -77,7 +77,7 @@ def _write(path: Path, entries: list[dict[str, Any]]) -> None:
     ensure_home(path.parent)
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(entries, fh, indent=1)
     os.replace(tmp, path)
 
@@ -181,7 +181,8 @@ def _plugin() -> Path | None:
 
 def _command() -> str:
     script = _plugin()
-    return f'python3 "{script}"' if script else "roguestop"
+    python = "python" if os.name == "nt" else "python3"      # on Windows, python3 is often a Microsoft Store placeholder
+    return f'{python} "{script}"' if script else "roguestop"
 
 
 def run(code: str | None, always: bool = False, listing: bool = False, remove: str | None = None) -> int:

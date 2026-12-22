@@ -103,6 +103,10 @@ def flatten(s: str, depth: int = 0) -> str:
         if c == "@" and s[i + 1:i + 2] == "(":
             i += 1
             continue
+        if s.startswith("&&", i):       # not the call operator `&`
+            out.append("&&")
+            i, start, first = i + 2, True, ""
+            continue
         if start:
             if m := _FOREACH.match(s, i):
                 end = _match(s, s.index("(", i))

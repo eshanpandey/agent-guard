@@ -22,6 +22,7 @@ from pathlib import Path
 from .audit import AuditLog, home
 from .integrations.registry import get as get_adapter
 from .policy import load as load_policy
+from .textio import read_json, read_text, write_json
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ def plugin_enabled(cwd: Path) -> bool:
     for path in (Path.home() / ".claude" / "settings.json", cwd / ".claude" / "settings.json",
                  cwd / ".claude" / "settings.local.json"):  # later files win, as in Claude Code
         try:
-            found = json.loads(path.read_text()).get("enabledPlugins")
+            found = read_json(path).get("enabledPlugins")
         except (OSError, ValueError, AttributeError):
             continue
         if isinstance(found, dict):
@@ -75,7 +76,7 @@ def plugin_enabled(cwd: Path) -> bool:
 def is_installed(agent: Agent, user: bool, cwd: Path) -> bool:
     path = settings_path(agent, user, cwd)
     try:
-        return "roguestop hook" in path.read_text()
+        return "roguestop hook" in path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
 
@@ -182,11 +183,11 @@ def uninstall(keys: list[str] | None, cwd: Path) -> list[tuple[Agent, str, Path]
             if path in seen or not path.is_file():
                 continue
             seen.add(path)
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8", errors="replace")
             if not re.search(r"\b(roguestop|agentguard) hook ", text):
                 continue
             try:
-                data = json.loads(text)
+                data = json.loads(read_text(path))
                 removed = isinstance(data, dict) and _strip_hooks(data)
             except ValueError:
                 removed = False
@@ -198,7 +199,7 @@ def uninstall(keys: list[str] | None, cwd: Path) -> list[tuple[Agent, str, Path]
             if set(data) <= {"version"}:
                 path.unlink()  # nothing but our hooks was in it
             else:
-                path.write_text(json.dumps(data, indent=2) + "\n")
+                write_json(path, data)
             rows.append((agent, "removed", path))
     return rows
 
@@ -230,7 +231,7 @@ def _self_test(exe: str) -> Check:
         env = {**os.environ, "ROGUESTOP_HOME": scratch}
         try:
             proc = subprocess.run([exe, "hook", "claude-code"], input=json.dumps(_SELF_TEST_EVENT),
-                                  capture_output=True, text=True, timeout=30, env=env, check=False)
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=30, env=env, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return Check(FAIL, "Hook self-test", f"could not run `{exe} hook claude-code`: {exc}")
     try:
