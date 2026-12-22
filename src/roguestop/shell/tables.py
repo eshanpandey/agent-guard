@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import re
+from typing import Any
+
+from .. import lazyre as re
 
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh", "rbash"}
 POWERSHELLS = {"pwsh", "powershell"}
@@ -67,8 +69,8 @@ GIT_COMMAND_KEY = re.compile(r"(?i)^(?:core\.(?:pager|editor|sshcommand|fsmonito
 HIGH, CRITICAL, MEDIUM = "high", "critical", "medium"
 
 
-def _r(names: str, args: str, sev: str, msg: str) -> tuple[re.Pattern[str], re.Pattern[str], str, str]:
-    return re.compile(rf"^(?:{names})$", re.I), re.compile(args, re.I), sev, msg
+def _r(names: str, args: str, sev: str, msg: str) -> tuple[Any, re.Pattern[str], str, str]:
+    return re.names(names), re.compile(args, re.I), sev, msg
 
 
 # (program, arguments, severity, message). Arguments are matched as " arg1 arg2 ..." after quotes are resolved.

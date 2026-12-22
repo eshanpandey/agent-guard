@@ -83,6 +83,7 @@ class Shell:
         self.cred_text: list[str] = []      # argument text of every command that might read a file
         self.uploads: list[str] = []
         self.web_calls = 0
+        self.listed: set[str] = set()       # what `Get-ChildItem -Recurse` printed: stands for everything below a folder
         self.ran = 0                        # programs looked at
         self.acts = False                   # something here does more than read
 

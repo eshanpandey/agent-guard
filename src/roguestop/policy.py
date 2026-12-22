@@ -20,14 +20,8 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from importlib import resources
 from pathlib import Path
 from typing import Any, Callable
-
-try:  # PyYAML is optional so the Claude Code plugin runs on a bare Python
-    import yaml
-except ImportError:  # pragma: no cover - exercised in test_plugin.py via a subprocess
-    yaml = None
 
 from .audit import _private, ensure_home, home, home_is_users, in_project
 from .models import Severity
@@ -153,6 +147,10 @@ def _parse_simple_yaml(text: str) -> dict[str, Any]:
 
 def parse_text(text: str) -> dict[str, Any]:
     """Parse policy text with PyYAML when available, else JSON or a simple YAML subset."""
+    try:  # optional, so the Claude Code plugin runs on a bare Python; imported here, so a hook with no policy file is faster
+        import yaml
+    except ImportError:
+        yaml = None
     if yaml is not None:
         return yaml.safe_load(text) or {}
     stripped = text.strip()
@@ -162,7 +160,7 @@ def parse_text(text: str) -> dict[str, Any]:
 
 
 def _default_dict() -> dict[str, Any]:
-    return parse_text(default_policy_text())
+    return _parse_simple_yaml(default_policy_text())  # our own file, kept simple enough for this
 
 
 _LISTS = ("allowed_domains", "allowed_email_domains", "production_markers", "disabled_rules")
@@ -199,7 +197,8 @@ def _value(key: str, value: Any) -> Any:
         return bool(value)
     if key in _LISTS:
         items = [value] if isinstance(value, str) else (value or [])
-        if not isinstance(items, (list, tuple, set)) or not all(isinstance(v, (str, int, float)) for v in items):
+        if not isinstance(items, (list, tuple, set)) or not all(isinstance(v, (str, int, float)) for v in items) \
+                or any(str(v).startswith("{") for v in items):  # `{a: b}`, which the reader without PyYAML leaves as text
             raise ValueError(f"{key} must be a list of names")
         return [str(v) for v in items]
     if key == "workspace":
@@ -463,4 +462,4 @@ def load(path: str | os.PathLike[str] | None = None, search_from: str | None = N
 
 
 def default_policy_text() -> str:
-    return resources.files("roguestop").joinpath("default_policy.yaml").read_text(encoding="utf-8")
+    return Path(__file__).with_name("default_policy.yaml").read_text(encoding="utf-8")

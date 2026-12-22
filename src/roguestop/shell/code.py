@@ -12,11 +12,11 @@ import base64
 import binascii
 import codecs
 import posixpath
-import re
 import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .. import lazyre as re
 from .marks import UQ, US
 
 if TYPE_CHECKING:
