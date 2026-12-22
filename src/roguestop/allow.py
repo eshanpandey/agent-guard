@@ -24,11 +24,11 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import lazyre as re
 from .audit import _locked, ensure_home, home, home_is_users, redact
 from .models import Decision
 

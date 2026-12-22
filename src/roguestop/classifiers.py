@@ -40,7 +40,6 @@ import hashlib
 import json
 import os
 import sys
-import urllib.request
 from typing import Any, Protocol
 
 
@@ -105,6 +104,7 @@ class AnthropicJudge:
             "messages": [{"role": "user", "content": _JUDGE_PROMPT.format(request=user_request or "(not available)",
                                                                            output=text[:12000])}],
         }
+        import urllib.request  # here, because hooks load this module on every call and rarely need it
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST", headers={
             "x-api-key": self.key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -163,6 +163,7 @@ class OllamaJudge:
             "messages": [{"role": "user", "content": _LOCAL_JUDGE_PROMPT.format(request=user_request or "(not available)",
                                                                            output=text[:12000])}],
         }
+        import urllib.request
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST",
                                      headers={"content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:

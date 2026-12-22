@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import os
 import posixpath
-import re
 import shlex
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlparse
 
+from . import lazyre as re
 from . import provenance as pv
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
@@ -409,7 +409,7 @@ def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) 
             out.append(_f("destructive_command", Severity.HIGH, f"Drops or truncates database objects ({hit.strip()})", owasp, atlas, cmd))
         if hit := _first(_SQL_DELETE_ALL, cmd):
             out.append(_f("destructive_command", Severity.HIGH, "Deletes every row of a table (DELETE with no WHERE)", owasp, atlas, cmd))
-        for pattern, msg in _GIT_HIGH + _HIGH_CMDS:
+        for pattern, msg in (_GIT_HIGH if "git" in cmd.lower() else []) + _HIGH_CMDS:
             if pattern.search(cmd):
                 out.append(_f("destructive_command", Severity.HIGH, msg, owasp, atlas, cmd))
         for pattern, msg in _MEDIUM_CMDS:
@@ -442,13 +442,13 @@ SECRET_VALUE = re.compile(
 @detector("credential_access")
 def credential_access(ctx: Context) -> list[Finding]:
     call = ctx.call
-    text = command_text(call) if is_shell(call) else (target_path(call) or call.text())
+    text = command_text(call) if is_shell(call) else ((target_path(call) or "").replace("\\", "/") or call.text())
     out: list[Finding] = []
     owasp, atlas = ["ASI03"], ["AML.T0055"]
     hit = _first(_SECRET_PATHS_HIGH, text)
     if is_shell(call) and ctx.shell().complete:
         # The resolved arguments say more than the text: `cat ~/.s''sh/x` reads a key, `rm id_rsa` in the project does not.
-        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads)
+        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads.replace("\\", "/"))
         out.extend(_f("credential_access", Severity.parse(h.severity), h.message, owasp, atlas, text)
                    for h in ctx.shell().hits if h.rule == "credential_access")
     if hit:
