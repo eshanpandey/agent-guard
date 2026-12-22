@@ -52,10 +52,19 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
     else:       # Windows
-        timer = threading.Timer(limit, fire)
+        answering = threading.Lock()        # one of the two answers, never both
+
+        def late() -> None:
+            if answering.acquire(blocking=False):
+                fire()
+
+        timer = threading.Timer(limit, late)
         timer.daemon = True
         timer.start()
         try:
             yield
         finally:
-            timer.cancel()
+            if answering.acquire(blocking=False):
+                timer.cancel()
+            else:
+                timer.join()        # it is answering, and ends the process
