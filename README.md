@@ -10,9 +10,9 @@ BLOCK
   [critical] permission_bypass: Launches an AI agent with its safety approvals disabled (--trust-all-tools)  (ASI02, ASI03, AML.T0053)
 ```
 
-![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and an rm -rf pattern that also matches the project folder is refused](docs/demo.gif)
+<img src="docs/demo.gif" width="560" alt="Before and after. An AI agent asked to clean up the old re-* temp folders runs rm -rf on &quot;/work/re&quot;*, which also matches the project folder. Without RogueStop the project is deleted. With RogueStop the command is blocked and every file is still there.">
 
-*Real Claude Code with a scripted model, replaying commands based on two public bug reports.*
+*A re-creation of [claude-code#111167](https://github.com/anthropics/claude-code/issues/111167) with a scripted model, in bypass mode. The command, the loss and the block come from real runs; the screens are redrawn to be readable.*
 
 ## Install
 
