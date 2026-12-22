@@ -75,6 +75,12 @@ class Engine:
                 allow.apply(call, verdict)
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
+            if self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
+                try:
+                    from . import undo
+                    verdict.undo = undo.before(ctx)
+                except Exception as exc:  # no copy is better than no answer
+                    verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
         self._update_state(state, call, findings)
         self._keep(verdict, "tool_call", call, state)
         return verdict

@@ -253,6 +253,17 @@ def allow_cmd(code: str | None, always: bool, listing: bool, remove: str | None)
     sys.exit(run(code, always, listing, remove))
 
 
+@main.command("undo")
+@click.argument("snapshot", required=False)
+def undo_cmd(snapshot: str | None) -> None:
+    """Bring back files that a command deleted or overwrote. Without an id, lists what was saved.
+
+    Restoring only works in your own terminal.
+    """
+    from .undo.restore import run
+    sys.exit(run(snapshot))
+
+
 @main.command("doctor")
 def doctor_cmd() -> None:
     """Check that RogueStop is installed correctly and really blocks a dangerous call."""
