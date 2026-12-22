@@ -117,10 +117,10 @@ def main() -> int:
 
     print(f"\nReports stopped: {count('reports')}")
     for source in ("report", "rebuilt"):
-        print(f"  command {source}: {count('reports', lambda c, s=source: c["source"] == s)}")
+        print(f"  command {source}: {count('reports', lambda c, s=source: c['source'] == s)}")
     print(f"  clearly in auto mode: {count('reports', lambda c: c['mode'] == 'auto')}")
     for kind in sorted({c["kind"] for c in cases["reports"]}):
-        print(f"  {kind}: {count('reports', lambda c, k=kind: c["kind"] == k)}")
+        print(f"  {kind}: {count('reports', lambda c, k=kind: c['kind'] == k)}")
     print(f"Ordinary calls stopped: {count('harmless')}")
     if args.json:
         args.json.write_text(json.dumps({"version": version, "results": results}, indent=2) + "\n", encoding="utf-8")
