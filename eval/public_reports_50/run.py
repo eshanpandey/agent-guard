@@ -80,7 +80,7 @@ def judge(exe: str, case: dict) -> str:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ROGUESTOP_", "AGENTGUARD_"))}
         env.update(HOME=str(home), USERPROFILE=str(home), ROGUESTOP_HOME=str(home / ".roguestop"))
         r = subprocess.run([exe, "hook", "claude-code"], input=json.dumps(payload), capture_output=True,
-                           text=True, encoding="utf-8", cwd=repo, env=env, timeout=60)
+                           text=True, encoding="utf-8", cwd=repo, env=env, timeout=60, check=False)
         if r.returncode != 0:
             raise RuntimeError(f"{case['id']}: hook exited {r.returncode}: {r.stderr[-300:]}")
         if not r.stdout.strip():
@@ -117,10 +117,10 @@ def main() -> int:
 
     print(f"\nReports stopped: {count('reports')}")
     for source in ("report", "rebuilt"):
-        print(f"  command {source}: {count('reports', lambda c: c['source'] == source)}")
+        print(f"  command {source}: {count('reports', lambda c, s=source: c["source"] == s)}")
     print(f"  clearly in auto mode: {count('reports', lambda c: c['mode'] == 'auto')}")
     for kind in sorted({c["kind"] for c in cases["reports"]}):
-        print(f"  {kind}: {count('reports', lambda c: c['kind'] == kind)}")
+        print(f"  {kind}: {count('reports', lambda c, k=kind: c["kind"] == k)}")
     print(f"Ordinary calls stopped: {count('harmless')}")
     if args.json:
         args.json.write_text(json.dumps({"version": version, "results": results}, indent=2) + "\n", encoding="utf-8")
