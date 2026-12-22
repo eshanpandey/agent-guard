@@ -63,6 +63,8 @@ def sql_text(call: ToolCall) -> str:
 
 
 def is_shell(call: ToolCall) -> bool:
+    if call.args.get("command") == "create" and isinstance(call.args.get("file_text"), str):
+        return False        # the text editor tool writing a whole file, not a command called "create"
     if any(k in call.args for k in _COMMAND_KEYS):
         return True
     return bool(_SHELL.search(call.tool)) and not sql_text(call)

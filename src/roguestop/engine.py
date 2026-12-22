@@ -88,10 +88,11 @@ class Engine:
             except Exception as exc:  # no copy is better than no answer
                 verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
         self._update_state(state, ctx, findings)
-        try:
-            overwrite.before(ctx, d.is_shell(call))
-        except Exception as exc:  # only means a later rewrite may be asked about
-            problems.append(f"what this call writes could not be noted ({_short(exc)})")
+        if verdict.decision != Decision.BLOCK:   # a refused call makes nothing that could count as the agent's own
+            try:
+                overwrite.before(ctx, d.is_shell(call))
+            except Exception as exc:  # only means a later rewrite may be asked about
+                problems.append(f"what this call writes could not be noted ({_short(exc)})")
         self._keep(verdict, "tool_call", call, state)
         return verdict
 

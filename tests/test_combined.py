@@ -1,0 +1,51 @@
+"""Undo, unattended mode, the overwrite checks and the download memory, used together."""
+
+from roguestop.audit import AuditLog
+from roguestop.engine import Engine
+from roguestop.models import Decision, ToolCall
+from roguestop.policy import load
+from roguestop.state import FileStateStore
+
+
+def _engine(monkeypatch, tmp_path, unattended=False):
+    monkeypatch.setenv("ROGUESTOP_HOME", str(tmp_path / "home"))
+    if unattended:
+        monkeypatch.setenv("ROGUESTOP_UNATTENDED", "1")
+    work = tmp_path / "work"
+    (work / "data").mkdir(parents=True, exist_ok=True)
+    (work / "data" / "rows.csv").write_text("a,b\n" * 5)
+    (work / "draft.txt").write_text("".join(f"line {i}\n" for i in range(30)))
+    return work, Engine(load(search_from=str(work)), FileStateStore(tmp_path / "home" / "state"), AuditLog())
+
+
+def _call(work, tool, **args):
+    return ToolCall(tool=tool, args=args, cwd=str(work), session_id="s")
+
+
+def test_the_editor_tool_creating_over_a_file_is_asked_about_and_saved(monkeypatch, tmp_path):
+    work, engine = _engine(monkeypatch, tmp_path)
+    verdict = engine.evaluate(_call(work, "str_replace_based_edit_tool", command="create",
+                                    path=str(work / "draft.txt"), file_text="gone\n"))
+    assert verdict.decision == Decision.ASK
+    assert verdict.undo["files"] == 1
+
+
+def test_robocopy_mirror_is_copied_first(monkeypatch, tmp_path):
+    work, engine = _engine(monkeypatch, tmp_path)
+    (work / "empty").mkdir()
+    verdict = engine.evaluate(_call(work, "Bash", command="robocopy empty data /MIR"))
+    assert verdict.undo["files"] == 1
+
+
+def test_a_refused_write_does_not_count_as_the_agents_own(monkeypatch, tmp_path):
+    work, engine = _engine(monkeypatch, tmp_path, unattended=True)
+    new = "gone\n"
+    write = _call(work, "Write", file_path=str(work / "draft.txt"), content=new)
+    assert engine.evaluate(write).decision == Decision.BLOCK
+    assert not engine.store.load("s").written
+
+
+def test_unattended_refuses_without_copying(monkeypatch, tmp_path):
+    work, engine = _engine(monkeypatch, tmp_path, unattended=True)
+    verdict = engine.evaluate(_call(work, "Write", file_path=str(work / "draft.txt"), content="gone\n"))
+    assert verdict.decision == Decision.BLOCK and verdict.undo is None

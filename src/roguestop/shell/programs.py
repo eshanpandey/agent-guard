@@ -617,6 +617,7 @@ def robocopy(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> s
         return ""
     source, dest = ops[:2]
     if opts & {"/mir", "/purge"}:
+        sh.note("delete", env, sh.paths.posix(dest), True)
         for cwd in env.cwds:
             if v := sh.paths.delete(re.sub(r"(?<=[^:/\\])[/\\]+$", "", dest), cwd, True):
                 sh.hit("high" if v[0] == "unknown" else v[0], f"Deletes everything in the destination that is not in the source ({show(dest)})", guess=v[0] == "unknown")

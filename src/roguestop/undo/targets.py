@@ -55,7 +55,8 @@ def plan(ctx: Context) -> Plan:
         analysis = ctx.shell()
         _shell(out, analysis.changes, Paths(ctx.workspace, real(call.cwd or ctx.workspace)))
         out.unknown = out.unknown or (bool(out) and not analysis.complete)
-    elif re.search(r"(?i)delete|remove|trash", call.tool) or (is_file_write(call) and re.search(r"(?i)write|create", call.tool)):
+    elif re.search(r"(?i)delete|remove|trash", call.tool) or (is_file_write(call) and re.search(r"(?i)write|create", call.tool)) \
+            or (call.args.get("command") == "create" and isinstance(call.args.get("file_text"), str)):
         # A tool that deletes a file, or writes a whole new one over it. Small edits are left alone.
         for p in changed_paths(call):
             out.add(ctx.absolute(p), follow=is_file_write(call))
