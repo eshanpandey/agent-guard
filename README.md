@@ -149,7 +149,7 @@ It will miss things. In a blind test of version 0.3.5, on commands its rules had
 
 No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If `python3` is older, as on a plain macOS, it looks for a newer one, and if there is none it tells you at each prompt that nothing is being checked. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
-**Windows:** the plugin's hooks use `python3` and fall back to `python`. They need a POSIX shell (Git Bash, which Claude Code on Windows already uses). If neither command is on `PATH`, the hooks fail and Claude Code carries on unguarded, so check that `python --version` works in that shell. CI runs on Linux only, and Windows support is not fully tested yet.
+**Windows:** the plugin's hooks need [Git for Windows](https://git-scm.com/download/win), because they are written for its Bash. They try `python3`, `python` and `py` in turn, and skip one that doesn't run, such as the Microsoft Store placeholder. If none works, RogueStop tells you at each prompt that nothing is being checked. The test suite runs on Windows as well as Linux, but use on Windows is newer and less tried.
 
 | Command | What it does |
 | --- | --- |
@@ -160,7 +160,7 @@ No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If
 | `/roguestop:status` | Active mode, policy and log location |
 | `/roguestop:check <tool> <input>` | What RogueStop would do with a call, without running it |
 
-Policies work the same as below. To trust a project's policy, run `python3 <plugin folder>/scripts/roguestop_lite.py trust` in that project, in your own terminal. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`.
+Policies work the same as below. To trust a project's policy, run `python3 <plugin folder>/scripts/roguestop_lite.py trust` in that project, in your own terminal (on Windows, use `python` instead of `python3`). Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`.
 
 ## Set up other agents
 
