@@ -10,7 +10,7 @@ from . import detectors as d
 from . import provenance as pv
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
-from .policy import Policy
+from .policy import Policy, unattended_env
 from .state import MemoryStateStore, SessionState
 
 
@@ -75,6 +75,10 @@ class Engine:
                 allow.apply(call, verdict)
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
+        if self.policy.unattended or unattended_env():
+            verdict.unattended = True
+            if verdict.decision == Decision.ASK:
+                verdict.decision, verdict.unanswered = Decision.BLOCK, True
         self._update_state(state, call, findings)
         self._keep(verdict, "tool_call", call, state)
         return verdict
