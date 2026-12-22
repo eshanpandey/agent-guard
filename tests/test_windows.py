@@ -186,3 +186,17 @@ def test_plugin_says_so_when_no_python_works(tmp_path, programs):
     shutil.rmtree(tmp_path / "bin")
     out = _plugin_hook(tmp_path, "PreToolUse", **programs)
     assert out.returncode == 1 and b"no working Python" in out.stderr and not out.stdout
+
+
+def test_parallel_hooks_keep_the_log_intact(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from roguestop.audit import AuditLog, home
+
+    def one(n):
+        return subprocess.run([sys.executable, str(ROOT / "hooks" / "roguestop_hook.py")], input=_event(f"echo {n}", tmp_path), capture_output=True, timeout=60)
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(one, range(24)))
+    assert [r.stdout for r in results] == [b""] * 24        # no "history could not be saved" notices either
+    ok, count, message = AuditLog(home() / "audit.jsonl").verify()
+    assert ok and count == 24, message
