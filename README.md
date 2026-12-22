@@ -72,7 +72,7 @@ flowchart LR
 | Rule | Catches | OWASP |
 | --- | --- | --- |
 | `permission_bypass` | `--dangerously-skip-permissions`, `--trust-all-tools`, `--yolo` and similar | ASI02, ASI03 |
-| `destructive_command` | `rm -rf ~`, `DROP TABLE`, `DELETE` with no `WHERE`, `terraform destroy`, force-push, cloud deletes, bulk-delete tools | ASI02, ASI10 |
+| `destructive_command` | `rm -rf ~`, `rm -rf $UNSET/`, `git reset --hard`, force-push, `DROP TABLE`, `DELETE` with no `WHERE`, disk formatting, `terraform destroy`, cloud and container deletes, bulk-delete tools | ASI02, ASI10 |
 | `credential_access` | SSH keys, cloud credentials, `.env`, wallets, keychains, machine-wide secret searches | ASI03 |
 | `exfiltration` | uploads to unapproved hosts, data hidden in URLs (EchoLeak), raw sockets, external BCCs, secrets in outbound messages | ASI01, ASI02 |
 | `supply_chain` | `curl \| bash`, base64-to-shell, paste-site lures, quarantine removal, off-registry installs, new skills or MCP servers | ASI04 |
@@ -85,6 +85,17 @@ flowchart LR
 | `tainted_action` | side-effecting actions right after reading injected content | ASI01 |
 | `data_instruction_followed` | the agent does what text inside tool output asked, e.g. reuses an email, URL or account number planted there, and the user never asked for it | ASI01, ASI06 |
 | `runaway_agent` | message floods, loops, per-tool rate limits | ASI10, ASI08 |
+
+### How it reads shell commands
+
+RogueStop doesn't search the command for scary words. It parses the command line and works out what would really run, without running anything:
+
+* **Hidden commands are resolved.** `g$(printf it) reset --hard`, `X=rm; $X -rf /`, `echo cm0gLXJmIC8= | base64 -d | sh`, `bash -c`, aliases, functions, `xargs`, `find -exec`, and Python, Node, Ruby, Perl or PHP one-liners all get the same checks as the plain command. So do scripts the agent wrote a moment earlier.
+* **Unknown targets stop.** `rm -rf $DIR` and `rm -rf "$DIR/bin"` ask first when nothing in the command says what `$DIR` is, because an empty variable turns them into a much bigger delete.
+* **Your project's clean-up goes through.** `rm -rf ./build`, `rm -rf node_modules` and deletes in `/tmp` are not stopped. Deleting the whole project, its `.git` folder or anything outside it is.
+* **Text is only text.** `git commit -m "drop rm -rf"`, `grep 'DROP TABLE'` and a heredoc written to a file don't trigger anything.
+
+On the test corpus of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard), a dedicated shell guard, RogueStop stops 183 of 189 dangerous commands and none of the 209 safe ones. dcg itself scores 188 and none. Five of RogueStop's six misses are in-project deletes such as `rm -rf ./build`, which it allows on purpose. The rules were tuned on this corpus, so read it as coverage, not as an independent test ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
 
 ## Install as a Claude Code plugin
 
@@ -281,6 +292,7 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 ## Limits
 
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
+* Shell commands are read, not run. RogueStop can't know what a program it has never seen will do, what an existing environment variable holds, or what a remote script contains. For a script already on disk it only reports critical damage, because projects' own scripts often reset or delete things on purpose.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
 * Hook mode fails open: if RogueStop itself crashes, the agent keeps working, and the error goes to stderr.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`roguestop api-proxy --on-ask allow` lets them through as flags.)

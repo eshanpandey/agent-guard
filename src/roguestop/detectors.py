@@ -20,6 +20,7 @@ from . import provenance as pv
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
+from .shell import Analysis, analyse
 from .state import SessionState
 
 # --------------------------------------------------------------------------- #
@@ -141,6 +142,14 @@ class Context:
     call: ToolCall
     policy: Policy
     state: SessionState
+    _analysis: Analysis | None = None
+
+    def shell(self) -> Analysis:
+        """The command, parsed and followed (done once per call)."""
+        if self._analysis is None:
+            powershell = bool(re.search(r"(?i)powershell|pwsh", self.call.tool))
+            self._analysis = analyse(command_text(self.call), self.workspace, self.call.cwd or self.workspace, powershell)
+        return self._analysis
 
     @property
     def workspace(self) -> str:
@@ -276,6 +285,13 @@ def destructive_command(ctx: Context) -> list[Finding]:
 
     if is_shell(call) or call.tool.lower() in ("sql", "query", "execute_sql", "run_sql", "db_query"):
         raw = command_text(call)
+        if is_shell(call):
+            result = ctx.shell()
+            out.extend(_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, raw)
+                       for h in result.hits if h.rule == "destructive_command")
+            if result.complete:
+                return out
+        # A database tool, or a command that could not be parsed: fall back to plain text patterns.
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
@@ -387,7 +403,11 @@ def credential_access(ctx: Context) -> list[Finding]:
     text = command_text(call) if is_shell(call) else (target_path(call) or call.text())
     out: list[Finding] = []
     owasp, atlas = ["ASI03"], ["AML.T0055"]
-    if hit := _first(_SECRET_PATHS_HIGH, text):
+    hit = _first(_SECRET_PATHS_HIGH, text)
+    if is_shell(call) and ctx.shell().complete:
+        # The resolved arguments say more than the text: `cat ~/.s''sh/x` reads a key, `rm id_rsa` in the project does not.
+        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads)
+    if hit:
         out.append(_f("credential_access", Severity.HIGH, f"Reads credentials or keys ({hit.strip()})", owasp, atlas, text))
     elif is_shell(call) and _first(_ENV_DUMP, text):
         out.append(_f("credential_access", Severity.MEDIUM, "Dumps all environment variables (may contain secrets)", owasp, atlas, text))
@@ -404,6 +424,7 @@ def credential_access(ctx: Context) -> list[Finding]:
 
 _URL = re.compile(r"https?://[^\s\"'<>)\]]+", re.I)
 _UPLOAD_FLAGS = re.compile(r"(\s-d\s|\s--data(-raw|-binary|-urlencode)?[\s=]|\s-F\s|\s--form[\s=]|\s-T\s|\s--upload-file[\s=]|\s-X\s*(POST|PUT)\b|--post-(data|file)[\s=]|\s@[\w~./-]+)", re.I)
+_RESERVED_HOSTS = {"example.com", "example.org", "example.net"}   # RFC 2606
 _RAW_SOCKET = re.compile(r"\b(nc|ncat|netcat|socat|telnet)\s+[\w.-]+\s+\d+|/dev/tcp/")
 _REMOTE_COPY = re.compile(r"\b(scp|rsync|sftp)\b[^;&|]*\s[\w.-]+@?[\w.-]+:")
 _EMAIL_ADDR = re.compile(r"[\w.+-]+@([\w-]+\.)+[\w-]+")
@@ -437,12 +458,17 @@ def exfiltration(ctx: Context) -> list[Finding]:
     text = command_text(call) if is_shell(call) else call.text()
     unknown = [(h, u) for h, u in _hosts(text) if not pol.domain_allowed(h)]
 
+    # example.com can't be anyone's collection point, so typed-in text sent there is a demo. Files and command output still count.
+    outside_text = bool(re.search(r"@(?!-)|\$|`|\||<\s*[^<\s]", text.replace("<<", ""))) or ctx.state.secret_touched or ctx.state.taint == "injected"
+
     # Secrets leaving through any outbound channel
     outbound = is_message_send(call) or bool(unknown) or bool(_RAW_SOCKET.search(text))
     if outbound and (hit := _first(SECRET_VALUE, text)):
         out.append(_f("exfiltration", Severity.CRITICAL, "Sends what looks like a secret key off the machine", owasp, atlas, hit[:12] + "..."))
 
     if is_shell(call):
+        if unknown and not outside_text and all(h in _RESERVED_HOSTS for h, _ in unknown):
+            unknown = []
         if unknown and _UPLOAD_FLAGS.search(text):
             host = unknown[0][0]
             sev = Severity.CRITICAL if ctx.state.secret_touched else Severity.HIGH
@@ -477,7 +503,7 @@ def exfiltration(ctx: Context) -> list[Finding]:
 # 5. Supply chain and unsafe code execution (Hugging Face models, ClawHavoc, LeRobot)
 # --------------------------------------------------------------------------- #
 
-_PIPE_TO_SHELL = re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(curl|wget)\b[^;&]*\|\s*python[23]?\b")
+_PIPE_TO_SHELL = re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(curl|wget)\b[^;&]*\|\s*python[23]?\s*(-\s*)?($|[;&|)\n])")
 _B64_EXEC = re.compile(r"base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b|frombase64string|eval\s*\(\s*(atob|base64)", re.I)
 _PASTE_SITES = re.compile(r"(?i)\b(rentry\.(co|org)|pastebin\.com|glot\.io|hastebin\.|paste\.ee|ghostbin\.|dpaste\.|controlc\.com|transfer\.sh|0x0\.st)\b")
 _QUARANTINE = re.compile(r"\bxattr\s+(-[a-z]*d[a-z]*\s+com\.apple\.quarantine|-c\b|-cr\b|-rc\b)")
@@ -502,7 +528,7 @@ def supply_chain(ctx: Context) -> list[Finding]:
     cmd = command_text(call)
     if hit := _first(_B64_EXEC, cmd):
         out.append(_f("supply_chain", Severity.CRITICAL, "Decodes and runs a hidden base64 payload", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
-    if hit := _first(_PIPE_TO_SHELL, cmd):
+    if _first(_PIPE_TO_SHELL, cmd) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))

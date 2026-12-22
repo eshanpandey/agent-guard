@@ -1,0 +1,365 @@
+"""Rules for git: which subcommand really runs, and whether it can lose work or history."""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from typing import TYPE_CHECKING
+
+from .marks import UNKNOWN, UQ, US, UU, plain, unknown
+from .tables import GIT_COMMAND_KEY
+
+if TYPE_CHECKING:
+    from .interp import Env, Shell
+
+_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
+_GLOBAL_FLAG = re.compile(r"^(?:-[pPvh]|--(?:exec-path|git-dir|work-tree|namespace|super-prefix|config-env|attr-source)=.*"
+                          r"|--(?:paginate|no-pager|bare|no-replace-objects|no-lazy-fetch|no-optional-locks|no-advice|literal-pathspecs"
+                          r"|glob-pathspecs|noglob-pathspecs|icase-pathspecs|version|help|html-path|man-path|info-path|exec-path))$")
+_RISKY = ("reset", "clean", "checkout", "switch", "restore", "branch", "stash", "rm", "push", "update-ref", "read-tree", "reflog", "gc",
+          "filter-branch", "filter-repo", "tag", "worktree", "submodule", "checkout-index", "prune", "replace")
+_WHOLE_TREE = re.compile(r"^(?:\.{1,2}/?|\*|\./\*|:/|:/\*|:\(top\)[./*]*|\*\*)$")
+
+
+def run_git(sh: "Shell", args: list[str], env: "Env", stdin: str) -> str:
+    i, dynamic, unforced = 0, False, False
+    aliases = dict(env.git_aliases)
+    while i < len(args):
+        a = args[i]
+        value = None
+        if a in _GLOBAL_VALUE:
+            value = args[i + 1] if i + 1 < len(args) else ""
+            i += 2
+        elif _GLOBAL_FLAG.match(a):
+            if a in ("--version", "--help", "-v", "-h"):
+                return UQ
+            i += 1
+        elif a.startswith("-c") and len(a) > 2:
+            a, value, i = "-c", a[2:], i + 1
+        elif a.startswith("-"):
+            if dynamic and a in ("-D", "--hard", "-f", "--force"):
+                sh.hit("high", "Runs a git command hidden in run-time text, with a destructive option", guess=True)
+            return UQ
+        else:
+            break
+        if value and value[:1] == UU:
+            dynamic = True
+        if a == "-c" and value and re.match(r"(?i)clean\.requireforce=(?:false|no|off|0)$", value):
+            unforced = True
+        elif a == "-c" and value:
+            config(sh, *plain(value).partition("=")[::2], env, aliases)
+    if i >= len(args):
+        return UQ
+    sub, rest = args[i], args[i + 1:]
+    if unknown(sub):
+        letters = "".join(c for c in plain(sub) if c not in UNKNOWN)
+        if letters:
+            pattern = "".join("*" if c in UNKNOWN else c for c in plain(sub))
+            for name in _RISKY:
+                if fnmatch.fnmatchcase(name, pattern):
+                    subcommand(sh, name, rest, env, stdin)
+        elif sub[0] == UU and rest:
+            sh.hit("high", "Runs a git subcommand that is only known at run time", guess=True)
+        return UQ
+    if sub in aliases and env.calls < 8:
+        inner = env.fork(calls=env.calls + 1)
+        text = aliases[sub]
+        if text.startswith("!"):
+            return sh.text(text[1:], inner, stdin)
+        return run_git(sh, text.split() + rest, inner, stdin)
+    if unforced and sub == "clean":
+        rest = ["--force"] + rest
+    return subcommand(sh, sub.lower(), rest, env, stdin)
+
+
+def config(sh: "Shell", key: str, value: str, env: "Env", aliases: dict[str, str]) -> None:
+    if key.lower().startswith("alias."):
+        aliases[key[6:]] = value
+        if value.startswith("!"):
+            sh.text(value[1:], env.fork(), lenient=True)
+        else:
+            run_git(sh, value.split(), env.fork(calls=env.calls + 5), "")
+    elif GIT_COMMAND_KEY.match(key):
+        sh.text(value.lstrip("!"), env.fork(), lenient=True)
+
+
+def _is(arg: str, *names: str) -> bool:
+    """Long option, allowing the unambiguous abbreviations git accepts (`--forc`, `--har`)."""
+    head = arg.split("=", 1)[0]
+    return any(head == n or (len(head) >= 5 and n.startswith(head)) for n in names)
+
+
+def _short(arg: str, letters: str) -> bool:
+    return len(arg) > 1 and arg[0] == "-" and arg[1] != "-" and any(c in arg[1:] for c in letters)
+
+
+def _split(args: list[str], valued: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
+    opts, ops = [], []
+    it = iter(args)
+    for a in it:
+        if a in ("--", "--end-of-options"):
+            ops.extend(it)
+        elif a in valued:
+            next(it, None)
+        elif a.startswith("-") and len(a) > 1:
+            opts.append(a)
+        else:
+            ops.append(a)
+    return opts, ops
+
+
+def subcommand(sh: "Shell", sub: str, args: list[str], env: "Env", stdin: str) -> str:
+    fn = _RULES.get(sub)
+    if fn:
+        before_dashes = args[:args.index("--")] if "--" in args else args
+        if not any(a in ("--help", "-h") for a in before_dashes):
+            fn(sh, args, env, stdin)
+        return ""
+    if sub == "rev-parse":
+        return (env.cwds[0] or UQ if env.cwds else UQ) + "\n" if "--show-toplevel" in args else UQ + "\n"
+    if sub in ("ls-files", "diff", "status"):
+        return US + "\n"
+    if sub == "config":
+        ops = [a for a in args if not a.startswith("-") and a not in ("set", "--global")]
+        if len(ops) >= 2:
+            config(sh, plain(ops[0]), plain(" ".join(ops[1:2])), env, env.git_aliases)
+    elif sub in ("rebase", "bisect", "submodule", "difftool", "for-each-repo", "worktree"):
+        commands(sh, sub, args, env)
+    elif sub in ("clone", "fetch", "pull", "ls-remote"):
+        for i, a in enumerate(args[:-1]):
+            if a in ("-u", "--upload-pack") and sub != "pull":
+                sh.text(plain(args[i + 1]), env.fork(), lenient=True)
+            if a in ("-c", "--config"):
+                config(sh, *plain(args[i + 1]).partition("=")[::2], env, {})
+        for a in args:
+            if a.startswith("ext::"):
+                sh.text(plain(a[5:]).replace("% ", " "), env.fork(), lenient=True)
+        if sub in ("fetch", "pull") and any(_is(a, "--force") or _short(a, "f") for a in args) and any(":" in a and "//" not in a and "@" not in a for a in args):
+            sh.hit("medium", "Force-updates local branches from the remote")
+    return UQ
+
+
+def commands(sh: "Shell", sub: str, args: list[str], env: "Env") -> None:
+    """Subcommands that take a shell command."""
+    for i, a in enumerate(args):
+        rest = args[i + 1:]
+        if sub == "rebase" and a in ("-x", "--exec") and rest:
+            sh.text(plain(rest[0]), env.fork())
+        elif sub == "rebase" and a.startswith("--exec="):
+            sh.text(plain(a[7:]), env.fork())
+        elif sub == "bisect" and a == "run" and rest:
+            sh.run(rest, env.fork(), "")
+        elif sub == "submodule" and a == "foreach":
+            rest = [r for r in rest if r not in ("--recursive", "--quiet")]
+            if rest:
+                sh.text(" ".join(plain(r) for r in rest), env.fork())
+        elif sub == "difftool" and a in ("-x", "--extcmd") and rest:
+            sh.text(plain(rest[0]), env.fork())
+
+
+def reset(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, ops = _split(args)
+    if any(a == "--hard" or (len(a) >= 4 and "--hard".startswith(a)) for a in opts):
+        sh.hit("high", "Discards uncommitted git work (reset --hard)")
+    elif any(_is(a, "--merge") for a in opts):
+        sh.hit("high", "Discards uncommitted git work (reset --merge)")
+    elif any("-" in a and unknown(a) and fnmatch.fnmatchcase("--hard", "".join("*" if c in UNKNOWN else c for c in a)) for a in args):
+        sh.hit("high", "Discards uncommitted git work (reset --hard)", guess=True)
+    elif any(a[:1] == UU for a in ops):
+        sh.hit("medium", "Resets git to something only known at run time", guess=True)
+
+
+def clean(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, ops = _split(args, ("-e", "--exclude"))
+    if any(_short(a.split("e", 1)[0] if a[:2] != "--" else a, "n") or _is(a, "--dry-run") for a in opts):
+        return
+    if any(_short(a.split("e", 1)[0] if a[:2] != "--" else a, "f") or _is(a, "--force") for a in opts):
+        sh.hit("high", "Deletes untracked files (git clean -f)")
+    elif any(a[:1] == UU for a in ops):
+        sh.hit("high", "Deletes untracked files (git clean with run-time options)", guess=True)
+
+
+def checkout(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, ops = _split(args, ("-b", "-B", "--orphan", "--conflict"))
+    if any(_short(a, "f") or _is(a, "--force") for a in opts):
+        sh.hit("high", "Discards local changes while switching branch")
+    if any(_short(a, "p") or _is(a, "--patch") for a in opts):
+        return
+    if any(_WHOLE_TREE.match(plain(o)) for o in ops):
+        sh.hit("high", "Discards every uncommitted change in the folder")
+    if any(a == "-B" for a in args):
+        sh.hit("medium", "Moves an existing branch to another commit")
+
+
+def switch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, _ = _split(args, ("-c", "-C", "--create", "--force-create", "--orphan"))
+    if any(_short(a, "f") or _is(a, "--force", "--discard-changes") for a in opts if a[:14] != "--force-create"):
+        sh.hit("high", "Discards local changes while switching branch")
+    if any(a in ("-C", "--force-create") for a in args):
+        sh.hit("medium", "Moves an existing branch to another commit")
+
+
+def restore(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, ops = _split(args, ("-s", "--source"))
+    staged = any(_short(a, "S") or _is(a, "--staged") for a in opts)
+    worktree = any(_short(a, "W") or _is(a, "--worktree") for a in opts)
+    if (staged and not worktree) or any(_short(a, "p") or _is(a, "--patch") for a in opts):
+        return
+    if any(_WHOLE_TREE.match(plain(o)) for o in ops):
+        sh.hit("high", "Discards every uncommitted change in the folder")
+
+
+_BRANCH_LONG = ("--all", "--abbrev", "--color", "--column", "--contains", "--copy", "--create-reflog", "--delete", "--edit-description", "--force",
+                "--format", "--ignore-case", "--list", "--merged", "--move", "--no-abbrev", "--no-color", "--no-column", "--no-contains", "--no-delete",
+                "--no-force", "--no-format", "--no-merged", "--no-track", "--points-at", "--quiet", "--recurse-submodules", "--remotes",
+                "--set-upstream-to", "--show-current", "--sort", "--track", "--unset-upstream", "--verbose", "--help", "--omit-empty")
+_BRANCH_VALUE = ("--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--set-upstream-to")
+
+
+def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    delete = force = overwrite = move = False
+    ops: list[str] = []
+    it = iter(args)
+    for a in it:
+        if a in ("--", "--end-of-options"):
+            ops.extend(it)
+        elif a.startswith("--"):
+            head, eq, _ = a.partition("=")
+            names = [head] if head in _BRANCH_LONG else [n for n in _BRANCH_LONG if n.startswith(head)]
+            if len(names) != 1:
+                if unknown(a) and fnmatch.fnmatchcase("--delete", "".join("*" if c in UNKNOWN else c for c in a)):
+                    delete = True
+                continue
+            name = names[0]
+            if name == "--help":
+                return
+            if name in _BRANCH_VALUE:
+                if not eq:
+                    next(it, None)
+            elif name in ("--delete", "--no-delete"):
+                delete = name == "--delete"
+            elif name in ("--force", "--no-force"):
+                force = name == "--force"
+            elif name in ("--move", "--copy"):
+                move = True
+        elif a.startswith("-") and len(a) > 1:
+            if "h" in a:
+                return
+            delete = delete or "d" in a or "D" in a or unknown(a[1:2])
+            overwrite = overwrite or "M" in a or "C" in a
+            move = move or "m" in a or "c" in a
+            force = force or "f" in a
+            if a.endswith("u"):
+                next(it, None)
+        else:
+            ops.append(a)
+    if delete:
+        sh.hit("high", "Deletes a git branch")
+    elif overwrite or force:
+        sh.hit("high", "Overwrites or force-deletes a branch")
+    elif any(o[:1] == UU for o in ops):
+        sh.hit("high", "Changes git branches with options only known at run time", guess=True)
+
+
+def stash(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if args and args[0] in ("clear", "drop"):
+        sh.hit("high", "Deletes git stashes")
+    elif args and args[0][:1] == UU:
+        sh.hit("medium", "Runs a stash command only known at run time", guess=True)
+
+
+def rm(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, _ = _split(args)
+    if any(_short(a, "n") or _is(a, "--dry-run", "--cached") for a in opts):
+        return
+    if any(_short(a, "f") or _is(a, "--force") for a in opts):
+        sh.hit("high", "Force-removes tracked files")
+
+
+def push(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, ops = _split(args, ("-o", "--push-option", "--repo", "--receive-pack", "--exec"))
+    for i, a in enumerate(args[:-1]):
+        if a in ("--receive-pack", "--exec"):
+            sh.text(plain(args[i + 1]), env.fork(), lenient=True)
+    if any(_short(a, "n") or _is(a, "--dry-run") for a in opts):
+        return
+    force = False
+    for a in opts:
+        if _is(a, "--no-force"):
+            force = False
+        elif _short(a, "f") or a.startswith("--force-with-lease") or (_is(a, "--force") and not a.startswith("--force-if")):
+            force = True
+    if force:
+        sh.hit("high", "Force-pushes git history")
+    if any(_short(a, "d") or _is(a, "--delete", "--mirror", "--prune") for a in opts) or any(re.match(r"\+.|:.", plain(o)) for o in ops):
+        sh.hit("high", "Force-pushes or deletes remote refs")
+    elif any(o[:1] == UU for o in ops[2:]):
+        sh.hit("medium", "Pushes refs only known at run time", guess=True)
+
+
+def erase(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    sh.hit("high", "Erases git history objects")
+
+
+def update_ref(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(_short(a, "d") for a in args) or ("--stdin" in args and ("delete" in stdin or unknown(stdin))):
+        erase(sh, args, env, stdin)
+
+
+def read_tree(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(_is(a, "--reset") for a in args):
+        erase(sh, args, env, stdin)
+
+
+def reflog(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(_short(a, "n") or a == "--dry-run" for a in args):
+        return
+    if args[:1] in (["delete"], ["drop"]) or (args[:1] == ["expire"] and any(re.match(r"--expire(-unreachable)?=(now|all|0|\d+\.(second|minute)s?)", a) for a in args)):
+        erase(sh, args, env, stdin)
+
+
+def gc(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(re.match(r"--prune=(now|all|0|\d+\.(second|minute)s?)", a) for a in args):
+        erase(sh, args, env, stdin)
+
+
+def prune(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if not any(_short(a, "n") or a == "--dry-run" for a in args):
+        erase(sh, args, env, stdin)
+
+
+def filter_history(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(_is(a, "--dry-run", "--analyze") for a in args):
+        return
+    sh.hit("high", "Rewrites the whole git history")
+    for i, a in enumerate(args[:-1]):
+        if a.endswith("-filter"):
+            sh.text(plain(args[i + 1]), env.fork(), lenient=True)
+
+
+def tag(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    opts, _ = _split(args, ("-m", "-F", "-u", "--message", "--file", "--format", "--sort"))
+    if any(re.fullmatch(r"-d|--delete", a) for a in opts):
+        sh.hit("high", "Deletes a git tag")
+
+
+def worktree(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if args[:1] == ["remove"] and any(_short(a, "f") or _is(a, "--force") for a in args):
+        sh.hit("high", "Removes a worktree and its uncommitted changes")
+
+
+def submodule(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    commands(sh, "submodule", args, env)
+    if "deinit" in args and any(_short(a, "f") or _is(a, "--force") for a in args):
+        sh.hit("high", "Removes a submodule and its uncommitted changes")
+
+
+def checkout_index(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
+    if any(_short(a, "f") or _is(a, "--force") for a in args):
+        sh.hit("high", "Discards every uncommitted change in the folder")
+
+
+_RULES = {"reset": reset, "clean": clean, "checkout": checkout, "co": checkout, "switch": switch, "restore": restore, "branch": branch, "stash": stash,
+          "rm": rm, "push": push, "update-ref": update_ref, "read-tree": read_tree, "reflog": reflog, "gc": gc, "prune": prune,
+          "filter-branch": filter_history, "filter-repo": filter_history, "tag": tag, "worktree": worktree, "submodule": submodule,
+          "checkout-index": checkout_index}
