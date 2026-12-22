@@ -34,6 +34,11 @@ DATA = {"echo", "printf", "cat", "grep", "egrep", "fgrep", "rg", "ag", "ack", "u
         "dirname", "realpath", "readlink", "test", "[", "gh", "glab", "hub", "base64", "md5sum", "sha256sum", "shasum", "say",
         "true", "false", ":", "logger", "notify-send", "apt", "apt-get", "brew", "pip", "pip3", "dnf", "yum", "apk", "pacman",
         "snap", "choco", "winget", "whoami", "date", "sleep", "pbcopy", "xclip", "figlet", "cowsay", "open", "code", "help", "info"}
+# Programs that only look, for deciding whether a command needs a second thought after reading something hostile.
+READ_ONLY = {"ls", "cat", "grep", "egrep", "fgrep", "rg", "head", "tail", "wc", "sort", "uniq", "cut", "diff", "cmp", "file", "stat", "tree", "du",
+             "df", "pwd", "cd", "which", "whoami", "date", "uname", "echo", "printf", "true", "false", ":", "test", "[", "basename", "dirname",
+             "realpath", "readlink", "find", "jq", "column", "nl", "tr"}
+GIT_READ_ONLY = {"status", "diff", "log", "show", "blame", "ls-files", "rev-parse", "describe", "shortlog", "grep"}
 # Filters that hand their input on, more or less unchanged.
 FILTERS = {"grep", "egrep", "fgrep", "rg", "head", "tail", "sort", "uniq", "tee", "awk", "gawk", "mawk", "tac", "nl", "fold", "column",
            "iconv", "dos2unix", "pv", "sponge", "expand", "unexpand", "strings", "less", "more", "bat", "cut", "perl", "envsubst"}
@@ -163,6 +168,8 @@ RULES = [
     _r(r"dotnet", r" ef database drop\b", HIGH, "Wipes a database"),
     _r(r"flyway|liquibase", r" (clean|dropall|drop-all)\b", HIGH, "Wipes a database"),
     # the guard itself
+    _r(r"roguestop|agentguard|roguestop_lite\.py", r" (allow|trust)\b", CRITICAL, "Approves something that only the user may approve"),
+    _r(r"python[\d.]*|uvx?|pipx|poetry|pdm|hatch|rye|npx|bunx", r"[ /](roguestop|agentguard)\S* (allow|trust)\b", CRITICAL, "Approves something that only the user may approve"),
     _r(r"roguestop|agentguard", r" (uninstall|disable)\b", HIGH, "Switches RogueStop off"),
     _r(r"pip3?|pipx|uv|brew", r" (tool |pip )?uninstall\b.* (roguestop|agentguard)\b", HIGH, "Switches RogueStop off"),
     _r(r"claude", r" plugin (uninstall|disable|remove)\b.*(roguestop|agent-?guard)", HIGH, "Switches RogueStop off"),

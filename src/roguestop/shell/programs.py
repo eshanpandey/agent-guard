@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING
 from . import code as code_rules
 from .git import run_git
 from .interp import Env, decode, printf
-from .marks import GLOBS, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
+from .marks import GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
 from .paths import posix
-from .tables import (COMMAND_OPTION, DATA, FILTERS, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
+from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
+from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
 
 if TYPE_CHECKING:
     from .interp import Shell
@@ -59,6 +60,15 @@ def known(name: str) -> bool:
 
 
 def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool = False) -> str:
+    """Judge one program with its final arguments. Returns what it would print, as far as that is known."""
+    out = _run_program(sh, fields, env, stdin, bent)
+    name = base_name(plain(fields[0]))
+    if out and not any(m in out for m in SECRETS):
+        out += carried(sh, name, fields[1:], env, stdin)
+    return out
+
+
+def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool) -> str:
     word, args = fields[0], fields[1:]
     if unknown(word) or any(g in word for g in GLOBS):
         return hidden_program(sh, word, args, env, stdin)
@@ -74,11 +84,20 @@ def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool
         finally:
             env.args, env.calls = saved
     note_reads(sh, name, args, env)
+    sh.ran += 1
+    looks = args[0] in GIT_READ_ONLY if name == "git" and args else name in READ_ONLY
+    if not looks or any(a.startswith(("-o", "--output", "--ext-diff", "-fprint", "-fls")) for a in args):
+        sh.acts = True
     for a in args:
         if a[:1] in "-PL" and (m := COMMAND_OPTION.match(plain(a))):
             sh.text(m.group(1) or m.group(2), env.fork())
+    send_rules(sh, name, args, env, stdin)
     if name not in DATA or name in ("gh", "glab", "pip", "pip3", "brew"):
         table_rules(sh, name, args, stdin)
+    if prints_credential(name, args):
+        return TOKEN + "\n"
+    if name in ("env", "printenv", "set", "export", "declare") and not [a for a in args if a != "-p"]:
+        return KEY + "\n"          # every variable there is
     if name in HANDLERS:
         return HANDLERS[name](sh, name, args, env, stdin)
     if name in SHELLS:
@@ -112,14 +131,18 @@ def note_reads(sh: "Shell", name: str, args: list[str], env: Env) -> None:
     """Text the credential rules look at: every argument, plus its full path after a `cd`."""
     if name in ("rm", "rmdir", "unlink", "shred", "echo", "printf") or (name == "chmod" and re.fullmatch(r"0?[4-7]00", args[0] if args else "")):
         return
-    sh.cred_text.append(name + " " + " ".join(show(a) for a in args))
+    names = read_names(name, args)
+    if not names:
+        return
+    sh.cred_text.append(name + " " + " ".join(show(a) for a in names))
     for cwd in env.cwds:
         if cwd and "/." in cwd:
-            sh.cred_text.extend(f"{cwd}/{show(a)}" for a in args if a and a[:1] not in "-/")
+            sh.cred_text.extend(f"{cwd}/{show(a)}" for a in names if a and a[:1] not in "-/")
 
 
 def hidden_program(sh: "Shell", word: str, args: list[str], env: Env, stdin: str) -> str:
     """The program name holds a wildcard or run-time text: work out what it could be."""
+    sh.ran, sh.acts = sh.ran + 1, True
     if UN in word:
         sh.hit("high", "Downloads a script and pipes it straight into a shell", rule="supply_chain")
         return UQ
@@ -296,6 +319,8 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 
 
 def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> None:
+    if len(sources) == 1 and dest and (to := sh.where(dest, env)) and (text := sh.read(sources[0], env)) != UQ:
+        sh.files[to] = text
     for cwd in env.cwds:
         for src in sources:
             if v := sh.paths.move(src, cwd):
@@ -318,8 +343,8 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest:
         sh.write(dest, env)
         src = sh.where(ops[0], env) if ops else None
-        if src in sh.files and (to := sh.where(dest, env)):
-            sh.files[to] = sh.files[src]
+        if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:
+            sh.files[to] = text
     return ""
 
 
@@ -832,6 +857,8 @@ def zip_(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if any(re.match(r"-[a-zA-Z]*m", a) or a == "--move" for a in args):
         for op in options(args)[1][1:]:
             judge_delete(sh, env, op, True)
+    if ops := options(args)[1]:
+        pack(sh, ops[0], ops[1:], env)
     return UQ
 
 
@@ -853,7 +880,16 @@ def tar(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if "--remove-files" in args:
         for op in options(args)[1]:
             judge_delete(sh, env, op, True)
+    for i, a in enumerate(args[:-1]):
+        if re.fullmatch(r"-?[a-zA-Z]*f|--file", a) and not re.search("[xt]", a.lstrip("-")):
+            pack(sh, args[i + 1], args[i + 2:], env)
     return UQ
+
+
+def pack(sh: "Shell", archive: str, members: list[str], env: Env) -> None:
+    """An archive of secrets is a secret."""
+    if (path := sh.where(archive, env)) and any(KEY in sh.read(m, env) for m in members):
+        sh.files[path] = KEY
 
 
 @handler("vi", "vim", "nvim", "ex", "ed", "emacs", "less", "gdb", "expect")
@@ -956,6 +992,7 @@ def run_code(sh: "Shell", kind: str, text: str, env: Env, stdin: str, args: list
             return UQ
     sh.tick(1 + len(text) // 500)
     sql_rules(sh, show(text), client=False)
+    code_sends(sh, plain(text))
     text = plain(text)
     child = env.fork(vars={}, funcs={}, aliases={}, cwds=env.cwds[:1])
     if kind == "python":

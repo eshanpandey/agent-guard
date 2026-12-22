@@ -11,18 +11,20 @@ UQ = "\ue000"      # unknown text from a quoted expansion: stays inside one word
 UU = "\ue001"      # unknown text from an unquoted expansion: could split into several words
 US = "\ue002"      # unknown but harmless text: a generated name that is never empty
 UN = "\ue003"      # unknown text that came from the network
+KEY = "\ue004"     # what is inside a file of secrets, or the whole environment
+TOKEN = "\ue005"   # a credential printed by a command made for that (`gh auth token`)
 STAR, QMARK, BRACKET, TILDE = "\ue010", "\ue011", "\ue012", "\ue013"
 LBRACE, RBRACE, COMMA = "\ue020", "\ue021", "\ue022"
 SEP = "\ue030"     # word boundary produced by an unquoted expansion
 EMPTY = "\ue031"   # a quoted section, which keeps an otherwise empty word
 
-UNKNOWN = UQ + UU + US + UN
+UNKNOWN = UQ + UU + US + UN + KEY + TOKEN
 GLOBS = STAR + QMARK + BRACKET
 ACTIVE = {"*": STAR, "?": QMARK, "[": BRACKET, "{": LBRACE, "}": RBRACE, ",": COMMA}
 
 _PLAIN = str.maketrans({STAR: "*", QMARK: "?", BRACKET: "[", TILDE: "~", LBRACE: "{", RBRACE: "}",
                         COMMA: ",", SEP: " ", EMPTY: None})
-_SHOW = str.maketrans({UQ: "$…", UU: "$…", US: "…", UN: "$(download)"})
+_SHOW = str.maketrans({UQ: "$…", UU: "$…", US: "…", UN: "$(download)", KEY: "$(secrets)", TOKEN: "$(credential)"})
 _CLEAN = {c: "?" for c in range(0xE000, 0xE040)}
 
 

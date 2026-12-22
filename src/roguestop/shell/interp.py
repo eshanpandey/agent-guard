@@ -17,9 +17,10 @@ import re
 from dataclasses import dataclass, field, replace
 
 from . import marks as mk
-from .marks import EMPTY, SEP, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
+from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import Compound, Part, Pipeline, Redir, Seq, Simple, Unterminated, Word, ansi_c, parse
 from .paths import Paths
+from .secrets import is_secret
 from .tables import COMMAND_VARS
 
 MAX_STEPS = 40_000
@@ -80,6 +81,10 @@ class Shell:
         self.uncalled: dict[int, tuple[Compound, Env]] = {}
         self.depth = 0
         self.cred_text: list[str] = []      # argument text of every command that might read a file
+        self.uploads: list[str] = []
+        self.web_calls = 0
+        self.ran = 0                        # programs looked at
+        self.acts = False                   # something here does more than read
 
     def env(self) -> Env:
         return Env(cwds=[self.paths.cwd])
@@ -93,7 +98,8 @@ class Shell:
             tree, broken = parse(text, powershell), None
         except Unterminated as err:
             tree, broken = err.done or Seq(), err
-        self.seq(tree, env, "")
+        if TOKEN in self.seq(tree, env, ""):
+            self.hit("high", "Prints a live password, token or key", rule="credential_access")
         self.finish()
         if broken:
             raise broken
@@ -230,6 +236,7 @@ class Shell:
         return stdin, outs
 
     def write(self, target: str, env: Env) -> None:
+        self.acts = self.acts or plain(target) not in ("/dev/null", "/dev/stdout", "/dev/stderr")
         self.cred_text.append(show(target))
         for cwd in env.cwds:
             if v := self.paths.write(target, cwd):
@@ -247,7 +254,9 @@ class Shell:
 
     def read(self, name: str, env: Env) -> str:
         path = self.where(name, env)
-        return self.files.get(path, UQ) if path else UQ
+        if path is None:
+            return KEY if is_secret(name) else UQ
+        return self.files.get(path, KEY if is_secret(path) else UQ)
 
     # -- expansion ----------------------------------------------------------------------
     def value(self, name: str, env: Env) -> str | None:
@@ -298,6 +307,8 @@ class Shell:
             return UQ
         if not op or op.startswith("["):
             return val
+        if KEY in val or TOKEN in val:
+            return KEY if KEY in val else TOKEN
         if unknown(val):
             return UQ if val[0] in UNKNOWN else val
         glob = plain(arg)

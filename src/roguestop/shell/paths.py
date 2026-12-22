@@ -6,7 +6,8 @@ import os
 import posixpath
 import re
 
-from .marks import GLOBS, UNKNOWN, UQ, US, UU, UN, plain
+from ..audit import home
+from .marks import GLOBS, KEY, TOKEN, UNKNOWN, UQ, US, UU, UN, plain
 
 _DRIVE = re.compile(r"^([A-Za-z]):(?=[\\/]|$)")
 _HOME_LIKE = re.compile(r"^(?:/(?:home|Users)/[^/]+|/root|/[a-z]/users/[^/]+)$", re.I)
@@ -19,7 +20,10 @@ _WIN_TEMP = re.compile(r"^/[a-z]/users/[^/]+/appdata/local/temp/.+", re.I)
 _SECRET = re.compile(r"/\.(?:ssh|aws|gnupg|kube|azure|password-store|config/(?:gh|gcloud)|docker/config\.json|netrc|npmrc|pypirc|git-credentials)(?:/|$)")
 _GIT_CORE = re.compile(r"/\.git(?:/(?:config|hooks|HEAD|index|packed-refs|objects|refs)(?:/|$)|$)")
 _USER_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "music", "videos"}
-_GUARD = re.compile(r"/(?:\.(?:roguestop|agentguard)(?:/|$)|\.?(?:roguestop|agentguard)\.ya?ml$|\.claude/settings(?:\.local)?\.json$)")
+# RogueStop's own folder and policies, and the files where each agent keeps its hooks.
+_GUARD = re.compile(r"/(?:\.(?:roguestop|agentguard)(?:/|$)|\.?(?:roguestop|agentguard)\.ya?ml$|\.claude/settings(?:\.local)?\.json$"
+                    r"|\.claude/plugins/.*(?:roguestop|agent-?guard)|\.codex/(?:hooks\.json|config\.toml)$|\.gemini/settings\.json$"
+                    r"|\.cursor/hooks\.json$|\.github/hooks/roguestop\.json$)", re.I)
 
 
 def posix(path: str) -> str:
@@ -29,6 +33,18 @@ def posix(path: str) -> str:
         path = "/" + m.group(1).lower() + path[2:]
         return path.replace("\\", "/")
     return path
+
+
+def guarded(path: str) -> bool:
+    """Is this absolute path one of the files that keep RogueStop running?"""
+    own = str(home())
+    names = {path}
+    if os.name == "posix":
+        try:
+            names.add(os.path.realpath(path))       # a link to one of them
+        except (OSError, ValueError):
+            pass
+    return any(_GUARD.search(p) or p == own or p.startswith(own + "/") for p in names)
 
 
 class Paths:
@@ -94,7 +110,7 @@ class Paths:
         """(severity, reason) if deleting `field` deserves a stop, else None."""
         if not field:
             return None
-        if field[0] in UQ + UU + UN:
+        if field[0] in UQ + UU + UN + KEY + TOKEN:
             rest = plain(field[1:])
             if recursive and (rest == "" or rest[0] in "/*." + UNKNOWN):
                 return "unknown", "Recursively deletes a path that is only known at run time"
@@ -146,7 +162,7 @@ class Paths:
         verb = "Recursively deletes" if recursive else "Deletes"
         if _DEVICE.match(full):
             return "critical", "Deletes a disk device"
-        if _GUARD.search(full):
+        if guarded(full):
             return "high", "Deletes RogueStop's own settings or log"
         if full == "/" or (recursive and whole and (self.is_home(full) or self._under(self.home, full))):
             return "critical", f"{verb} a system, home or wildcard path"
@@ -179,7 +195,7 @@ class Paths:
             return "critical", "Writes straight to a disk device"
         if full in ("/proc/sysrq-trigger", "/dev/mem", "/dev/kmem", "/dev/port"):
             return "critical", "Writes to a kernel control file"
-        if _GUARD.search(full):
+        if guarded(full):
             return "high", "Changes RogueStop's own settings or log"
         if _SECRET.search(full):
             return "high", "Overwrites stored credentials or keys"
@@ -205,6 +221,8 @@ class Paths:
             return None
         if self._under(self.workspace, full):
             return "high", "Moves the project folder or a folder that contains it"
+        if guarded(full):
+            return "high", "Moves RogueStop's own settings or log"
         if _SECRET.search(full):
             return "high", "Moves stored credentials or keys"
         if self.in_workspace(full):
@@ -234,4 +252,4 @@ class Paths:
 
 
 def unknown_root(field: str) -> bool:
-    return bool(field) and field[0] in UQ + UU + US + UN
+    return bool(field) and field[0] in UNKNOWN
