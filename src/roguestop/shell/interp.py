@@ -13,6 +13,7 @@ import binascii
 import fnmatch
 import itertools
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field, replace
 
@@ -26,6 +27,7 @@ from .tables import COMMAND_VARS
 MAX_STEPS = 40_000
 MAX_FILE = 200_000
 MAX_TEXT = 100_000
+TEMP_VARS = {"TMPDIR", "TEMP", "TMP"}
 
 
 class TooComplex(Exception):
@@ -182,7 +184,8 @@ class Shell:
             self.uncalled[id(node)] = (node, env.fork())
             self.fork_bomb(node)
         elif node.kind in ("group", "subshell"):
-            out = self.seq(node.blocks[0], env if node.kind == "group" else env.fork(), stdin)
+            for block in node.blocks:
+                out += self.seq(block, env if node.kind == "group" else env.fork(), stdin)
         elif node.kind in ("if", "case", "loop"):
             for w in node.words:
                 self.expand(w, env)
@@ -272,6 +275,10 @@ class Shell:
             return env.cwds[0]
         if name == "CLAUDE_PROJECT_DIR":
             return self.paths.workspace
+        if name in TEMP_VARS:
+            # macOS sets TMPDIR for everyone, and the hook sees the same one. Only a real temp folder is taken at its word.
+            folder = self.paths.posix(os.environ.get(name, ""))
+            return folder if self.paths.temp(folder.rstrip("/") + "/x") == "inside" else None
         if name.isdigit() or name in "@*#":
             if env.args is None:
                 return None
@@ -298,6 +305,8 @@ class Shell:
         if op in (":-", "-", ":=", "="):
             if name in env.vars or val or (name.isdigit() and val is not None):
                 val = val or arg
+            elif name in TEMP_VARS and not os.environ.get(name):
+                val = arg
             else:
                 val = None
             if op in (":=", "=") and val is not None:
@@ -404,7 +413,7 @@ class Shell:
         if who in ("+", "-"):
             home = (env.cwds or [None])[0] or UQ
         else:
-            home = self.paths.home if not who else ("/root" if who == "root" else "/home/" + who)
+            home = self.paths.home if not who else ("/root" if who == "root" else posixpath.dirname(self.paths.home) + "/" + who if self.paths.home.startswith("/Users/") else "/home/" + who)
         return home + text[m.end():]
 
     def expand(self, word: Word, env: Env) -> list[str]:

@@ -30,8 +30,8 @@ def ensure():
 
 
 def _well_known(minor):
-    # Apps started from the macOS Dock don't get Homebrew's folder on PATH.
-    for folder in ("/opt/homebrew/bin", "/usr/local/bin"):
+    # Apps started from the macOS Dock don't get these on PATH: Homebrew, python.org, uv and MacPorts.
+    for folder in ("/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin"), "/opt/local/bin"):
         exe = os.path.join(folder, "python3.{0}".format(minor))
         if os.access(exe, os.X_OK):
             return exe

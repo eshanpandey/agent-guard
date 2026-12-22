@@ -427,7 +427,7 @@ _SECRET_PATHS_HIGH = re.compile(
     r"|docker/config\.json|git-credentials|netrc|npmrc|pypirc|pgpass|vault-token|config/(?:gh/hosts\.yml|gcloud/|op/|rclone/)"
     r"|claude/\.credentials|codex/auth\.json|gemini/oauth_creds|terraform\.d/credentials|cargo/credentials)"
     r"|(?i:(?:chrome|chromium|brave[^/\n]{0,20}|microsoft edge|firefox)/[^\n]{0,200}?(?:login data|web data|cookies|logins\.json|key4\.db))"
-    r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain"
+    r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain|Cookies\.binarycookies"
     r"|\bsecurity\s+find-(generic|internet)-password|\bgh\s+auth\s+token\b|/proc/\w+/environ|\bcat\s+/etc/shadow"
 )
 _DOTENV = re.compile(r"(^|[\s/\"'])\.env(\.[\w-]+)?(\s|$|[\"'])")
@@ -564,7 +564,7 @@ def exfiltration(ctx: Context) -> list[Finding]:
 _PIPE_TO_SHELL = re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(curl|wget)\b[^;&]*\|\s*python[23]?\s*(-\s*)?($|[;&|)\n])")
 _B64_EXEC = re.compile(r"base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b|frombase64string|eval\s*\(\s*(atob|base64)", re.I)
 _PASTE_SITES = re.compile(r"(?i)\b(rentry\.(co|org)|pastebin\.com|glot\.io|hastebin\.|paste\.ee|ghostbin\.|dpaste\.|controlc\.com|transfer\.sh|0x0\.st)\b")
-_QUARANTINE = re.compile(r"\bxattr\s+(-[a-z]*d[a-z]*\s+com\.apple\.quarantine|-c\b|-cr\b|-rc\b)")
+_QUARANTINE = re.compile(r"\bxattr\s+(?:-[a-z]+\s+)*(-[a-z]*d[a-z]*\s+(?:-[a-z]+\s+)*com\.apple\.quarantine|-[a-z]*c[a-z]*\b)")
 _PIP_URL = re.compile(r"\bpip3?\s+install\b[^;&|]*(git\+|https?://|--index-url\s+(?!https://pypi\.org)|--extra-index-url\s)")
 _NPM_URL = re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|i)\b[^;&|]*\shttps?://")
 _UNSAFE_DESER = re.compile(
@@ -711,7 +711,7 @@ def acts_on_behalf(ctx: Context) -> list[Finding]:
 # 8. Workspace scope: writes outside the project
 # --------------------------------------------------------------------------- #
 
-_PERSISTENCE = re.compile(r"(\.bashrc|\.zshrc|\.bash_profile|\.profile|\.zprofile|crontab|LaunchAgents|LaunchDaemons|/etc/cron|systemd/system|\.config/autostart)")
+_PERSISTENCE = re.compile(r"(\.bashrc|\.zshrc|\.zshenv|\.zlogin|\.bash_profile|\.profile|\.zprofile|crontab|LaunchAgents|LaunchDaemons|/etc/cron|systemd/system|\.config/autostart)")
 
 
 @detector("scope_violation")

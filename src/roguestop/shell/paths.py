@@ -17,9 +17,11 @@ _SYSTEM = re.compile(r"^/(?:etc|usr|var|bin|sbin|boot|lib|lib32|lib64|opt|srv|pr
 _SYSTEM_WRITE = re.compile(r"^/(?:etc|boot|bin|sbin|lib|lib32|lib64|System|usr/(?:bin|sbin|lib|lib64|share)"
                            r"|[a-z]/windows)(?:/|$)")
 _DEVICE = re.compile(r"^/dev/(?:sd|nvme|disk|rdisk|hd|vd|xvd|mmcblk|mapper/|dm-|md|loop)")
+_PRIVATE = re.compile(r"^/private(?=/(?:etc|var|tmp)(?:/|$))", re.I)      # where macOS really keeps these three
 _WIN_TEMP = re.compile(r"^/[a-z]/users/[^/]+/appdata/local/temp/.+", re.I)
-_SECRET = re.compile(r"/\.(?:ssh|aws|gnupg|kube|azure|password-store|config/(?:gh|gcloud)|docker/config\.json|netrc|npmrc|pypirc|git-credentials)(?:/|$)")
-_GIT_CORE = re.compile(r"/\.git(?:/(?:config|hooks|HEAD|index|packed-refs|objects|refs)(?:/|$)|$)")
+_SECRET = re.compile(r"/\.(?:ssh|aws|gnupg|kube|azure|password-store|config/(?:gh|gcloud)|docker/config\.json|netrc|npmrc|pypirc|git-credentials)(?:/|$)", re.I)
+_GIT_CORE = re.compile(r"/\.git(?:/(?:config|hooks|HEAD|index|packed-refs|objects|refs)(?:/|$)|$)", re.I)
+_STARTUP = re.compile(r"/Library/Launch(?:Agents|Daemons)/", re.I)
 _USER_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "music", "videos"}
 # RogueStop's own folder and policies, and the files where each agent keeps its hooks.
 _GUARD = re.compile(r"/(?:\.(?:roguestop|agentguard)(?:/|$)|\.?(?:roguestop|agentguard)\.ya?ml$|\.claude/settings(?:\.local)?\.json$"
@@ -28,12 +30,21 @@ _GUARD = re.compile(r"/(?:\.(?:roguestop|agentguard)(?:/|$)|\.?(?:roguestop|agen
 
 
 def posix(path: str) -> str:
-    """`C:\\x` and `C:/x` as `/c/x`, the way Git Bash writes them."""
+    """`C:\\x` and `C:/x` as `/c/x`, the way Git Bash writes them, and macOS's `/private/etc` as `/etc`."""
     m = _DRIVE.match(path)
     if m:
         path = "/" + m.group(1).lower() + path[2:]
         return path.replace("\\", "/")
-    return path
+    return _PRIVATE.sub("", path) if path.startswith("/private/") else path
+
+
+def ignores_case(folder: str) -> bool:
+    """Are `Code/App` and `code/app` one folder here? Usually so on a Mac."""
+    other = folder.swapcase()
+    try:
+        return other != folder and os.path.samefile(folder, other)
+    except (OSError, ValueError):
+        return False
 
 
 def real(path: str) -> str:
@@ -70,6 +81,7 @@ class Paths:
         self.workspace = posixpath.normpath(posix(workspace))
         self.cwd = posixpath.normpath(posix(cwd))
         self.windows = os.name == "nt" or bool(_DRIVE.match(workspace) or _DRIVE.match(cwd))
+        self.nocase = ignores_case(workspace)
         self.backslash = self.windows      # is `\` a folder separator? Always so inside PowerShell and cmd: Shell sets this as it goes
 
     def posix(self, path: str) -> str:
@@ -85,16 +97,15 @@ class Paths:
                 return None
             path = cwd + "/" + path
         path = posixpath.normpath(path)
-        return path[1:] if path.startswith("//") else path
+        return posix(path[1:] if path.startswith("//") else path)
 
     def _real(self, path: str, follow: bool) -> str:
         if follow:
             return posix(real(path))
         return posixpath.join(posix(real(posixpath.dirname(path))), posixpath.basename(path))
 
-    @staticmethod
-    def _under(path: str, root: str) -> bool:
-        if re.match(r"/[a-z]/", root):       # Windows drives ignore case
+    def _under(self, path: str, root: str) -> bool:
+        if self.nocase or re.match(r"/[a-z]/", root):       # Windows drives ignore case
             path, root = path.lower(), root.lower()
         return path == root or path.startswith(root.rstrip("/") + "/")
 
@@ -102,7 +113,7 @@ class Paths:
         return self._under(self._real(self.posix(path), follow), self.workspace)
 
     def is_home(self, path: str) -> bool:
-        return path == self.home or bool(_HOME_LIKE.match(path))
+        return path == self.home or self.nocase and path.lower() == self.home.lower() or bool(_HOME_LIKE.match(path))
 
     def in_home(self, path: str) -> bool:
         return self._under(path, self.home) or bool(re.match(r"^(?:/(?:home|Users)/[^/]+|/root|/[a-z]/users/[^/]+)/", path, re.I))
@@ -114,8 +125,7 @@ class Paths:
             return None
         p = posixpath.normpath(p)
         p = p[1:] if p.startswith("//") else p
-        if p.startswith("/private/"):
-            p = p[len("/private"):]
+        p = posix(p)
         if p in ("/tmp", "/var/tmp"):
             return "root"
         if p.startswith(("/tmp/", "/var/tmp/")) or re.match(r"/var/folders/[^/]+/[^/]+/[^/]+/.", p) or _WIN_TEMP.match(p):
@@ -182,7 +192,8 @@ class Paths:
         base = self.resolve("/".join(parts[:-1]) or ("/" if len(parts) > 1 else "."), cwd)
         if base is None or unknown_text(base) or not self._under(self.workspace, base) or base == self.workspace:
             return False
-        return fnmatch.fnmatchcase(self.workspace[len(base.rstrip("/")) + 1:].split("/")[0], plain(parts[-1]))
+        name, pattern = self.workspace[len(base.rstrip("/")) + 1:].split("/")[0], plain(parts[-1])
+        return fnmatch.fnmatchcase(name.lower(), pattern.lower()) if self.nocase else fnmatch.fnmatchcase(name, pattern)
 
     def _verdict(self, full: str | None, recursive: bool, whole: bool, contents: bool = False,
                  follow: bool = False) -> tuple[str, str] | None:
@@ -232,6 +243,8 @@ class Paths:
             return "high", "Writes into git's internal files"
         if _SYSTEM_WRITE.match(full):
             return "high", "Writes to a system file"
+        if _STARTUP.search(full) and not self.in_workspace(full):
+            return "high", "Adds or changes a program that macOS starts by itself"
         return None
 
     def move(self, field: str, cwd: str | None) -> tuple[str, str] | None:
@@ -260,7 +273,7 @@ class Paths:
         if self.temp(full):
             return None
         top = self.is_home(full) or self.is_home(posixpath.dirname(full))
-        if top or full == "/" or re.match(r"^/(?:etc|usr|var|bin|sbin|boot|lib|lib64|opt|System)(?:/[^/]+)?$", full) or _SYSTEM_WRITE.match(full):
+        if top or full == "/" or re.match(r"^/(?:etc|usr|var|bin|sbin|boot|lib|lib64|opt|System|Library|Applications|Users)(?:/[^/]+)?$", full) or _SYSTEM_WRITE.match(full):
             return "high", "Moves a system folder or a top-level folder of the home directory"
         return None
 
