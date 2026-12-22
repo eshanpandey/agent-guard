@@ -59,8 +59,10 @@ def test_hook_blocks_without_third_party_packages(tmp_path):
 
 
 def test_hook_reads_simple_policy_without_pyyaml(tmp_path):
-    (tmp_path / ".roguestop.yaml").write_text("mode: monitor\n")
-    event = {"hook_event_name": "PreToolUse", "session_id": "p2", "cwd": str(tmp_path),
+    (tmp_path / "ag").mkdir()
+    (tmp_path / "project").mkdir()
+    (tmp_path / "ag" / "policy.yaml").write_text("mode: monitor\n")
+    event = {"hook_event_name": "PreToolUse", "session_id": "p2", "cwd": str(tmp_path / "project"),
              "tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}}
     out = _bare(HOOK, stdin=json.dumps(event), env_home=tmp_path / "ag")
     assert out.returncode == 0 and out.stdout == "", out.stderr   # monitor mode: logged, not blocked
@@ -68,7 +70,7 @@ def test_hook_reads_simple_policy_without_pyyaml(tmp_path):
 
 def test_hook_fails_open_on_bad_input(tmp_path):
     out = _bare(HOOK, stdin="not json", env_home=tmp_path / "ag")
-    assert out.returncode == 0 and out.stdout == ""
+    assert out.returncode == 0 and "unchecked" in json.loads(out.stdout)["systemMessage"]   # the user is told
     assert "allowing call" in out.stderr
 
 

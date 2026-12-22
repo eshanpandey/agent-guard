@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .audit import _locked, home, redact
+from .audit import _locked, ensure_home, home, home_is_users, redact
 from .models import Decision
 
 if TYPE_CHECKING:
@@ -43,6 +43,7 @@ _NEVER = {"tainted_action", "data_instruction_followed", "prompt_injection", "ru
           "permission_bypass", "acts_on_behalf"}
 _SELF = re.compile(r"roguestop|agentguard", re.IGNORECASE)
 _RUN_TIME = "only known at run time"
+_CUT = "...[truncated]"  # how redact() ends a value that it shortened
 
 
 def _digest(value: Any) -> str:
@@ -64,16 +65,6 @@ def _eligible(call: ToolCall, verdict: Verdict) -> bool:
     return not _SELF.search(call.text()) and not any(_SELF.search(f.message) for f in verdict.findings)
 
 
-def _trusted_home(cwd: str) -> bool:
-    """False if ROGUESTOP_HOME points into the project, where a cloned repository could supply the files."""
-    root, folder = os.path.realpath(home()), os.path.realpath(cwd)
-    if root == os.path.realpath(Path.home() / ".roguestop"):
-        return True
-    top = Path(folder)
-    top = next((p for p in (top, *top.parents) if (p / ".git").exists()), top)
-    return top not in (Path(root), *Path(root).parents)
-
-
 def _read(path: Path) -> list[dict[str, Any]]:
     try:
         data = json.loads(path.read_text())
@@ -83,7 +74,7 @@ def _read(path: Path) -> list[dict[str, Any]]:
 
 
 def _write(path: Path, entries: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_home(path.parent)
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as fh:
@@ -102,11 +93,11 @@ def _live(entry: dict[str, Any], now: float) -> bool:
 
 def apply(call: ToolCall, verdict: Verdict) -> None:
     """Let an approved call through, or give a stopped one a code. Changes `verdict` in place."""
-    if not _eligible(call, verdict) or not _trusted_home(call.cwd or "."):
+    if not _eligible(call, verdict) or not home_is_users(call.cwd or "."):
         return
     key, now = _key(call, verdict), time.time()
     pending, allowed = _paths()
-    allowed.parent.mkdir(parents=True, exist_ok=True)
+    ensure_home(allowed.parent)
     with _locked(allowed):
         entries = _read(allowed)
         match = next((e for e in entries if e["key"] == key and _live(e, now)), None)
@@ -118,6 +109,8 @@ def apply(call: ToolCall, verdict: Verdict) -> None:
             return
         code = key[:6]
         shown = redact(call.args)
+        if _CUT in json.dumps(shown, default=str):
+            return  # too long to show whole, so nobody could know what they were allowing
         waiting = [e for e in _read(pending) if e["key"] != key and now - float(e.get("at") or 0) < PENDING_SECONDS]
         waiting.append({"key": key, "code": code, "at": now, "tool": call.tool, "args": shown,
                         "folder": os.path.realpath(call.cwd or "."),

@@ -12,7 +12,7 @@ from . import __version__
 from .audit import AuditLog, home
 from .engine import Engine
 from .models import Decision, Severity, ToolCall
-from .policy import default_policy_text, load as load_policy
+from .policy import default_policy_text, load as load_policy, review_and_trust
 from .report import OWASP_AGENTIC, RULES, build, describe_args, render
 
 _COLORS = {"allow": "green", "flag": "yellow", "ask": "magenta", "block": "red"}
@@ -417,6 +417,15 @@ def dashboard(path: str | None, policy_path: str | None, host: str, port: int, t
         pass
     finally:
         srv.server_close()
+
+
+@main.command("trust")
+def trust_cmd() -> None:
+    """Let this project's .roguestop.yaml loosen protection too, after you have read it.
+
+    Until then only the parts of it that make RogueStop stricter are used.
+    """
+    sys.exit(review_and_trust(Path.cwd(), click.echo, click.confirm, sys.stdin.isatty() and sys.stdout.isatty()))
 
 
 @main.command()

@@ -1,4 +1,4 @@
-"""Ways to hide or reach a destructive command, beyond what dcg's corpus covers, and everyday commands that must pass.
+"""Ways to hide or reach a destructive command, and everyday commands that must pass.
 
 Every string here is only parsed, never run.
 """

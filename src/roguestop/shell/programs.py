@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING
 from . import code as code_rules
 from .git import run_git
 from .interp import Env, decode, printf
-from .marks import GLOBS, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
+from .marks import GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
 from .paths import posix
-from .tables import (COMMAND_OPTION, DATA, FILTERS, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
+from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
+from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
 
 if TYPE_CHECKING:
     from .interp import Shell
@@ -59,6 +60,15 @@ def known(name: str) -> bool:
 
 
 def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool = False) -> str:
+    """Judge one program with its final arguments. Returns what it would print, as far as that is known."""
+    out = _run_program(sh, fields, env, stdin, bent)
+    name = base_name(plain(fields[0]))
+    if out and not any(m in out for m in SECRETS):
+        out += carried(sh, name, fields[1:], env, stdin)
+    return out
+
+
+def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool) -> str:
     word, args = fields[0], fields[1:]
     if unknown(word) or any(g in word for g in GLOBS):
         return hidden_program(sh, word, args, env, stdin)
@@ -74,11 +84,20 @@ def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool
         finally:
             env.args, env.calls = saved
     note_reads(sh, name, args, env)
+    sh.ran += 1
+    looks = args[0] in GIT_READ_ONLY if name == "git" and args else name in READ_ONLY
+    if not looks or any(a.startswith(("-o", "--output", "--ext-diff", "-fprint", "-fls")) for a in args):
+        sh.acts = True
     for a in args:
         if a[:1] in "-PL" and (m := COMMAND_OPTION.match(plain(a))):
             sh.text(m.group(1) or m.group(2), env.fork())
+    send_rules(sh, name, args, env, stdin)
     if name not in DATA or name in ("gh", "glab", "pip", "pip3", "brew"):
         table_rules(sh, name, args, stdin)
+    if prints_credential(name, args):
+        return TOKEN + "\n"
+    if name in ("env", "printenv", "set", "export", "declare") and not [a for a in args if a != "-p"]:
+        return KEY + "\n"          # every variable there is
     if name in HANDLERS:
         return HANDLERS[name](sh, name, args, env, stdin)
     if name in SHELLS:
@@ -112,14 +131,18 @@ def note_reads(sh: "Shell", name: str, args: list[str], env: Env) -> None:
     """Text the credential rules look at: every argument, plus its full path after a `cd`."""
     if name in ("rm", "rmdir", "unlink", "shred", "echo", "printf") or (name == "chmod" and re.fullmatch(r"0?[4-7]00", args[0] if args else "")):
         return
-    sh.cred_text.append(name + " " + " ".join(show(a) for a in args))
+    names = read_names(name, args)
+    if not names:
+        return
+    sh.cred_text.append(name + " " + " ".join(show(a) for a in names))
     for cwd in env.cwds:
         if cwd and "/." in cwd:
-            sh.cred_text.extend(f"{cwd}/{show(a)}" for a in args if a and a[:1] not in "-/")
+            sh.cred_text.extend(f"{cwd}/{show(a)}" for a in names if a and a[:1] not in "-/")
 
 
 def hidden_program(sh: "Shell", word: str, args: list[str], env: Env, stdin: str) -> str:
     """The program name holds a wildcard or run-time text: work out what it could be."""
+    sh.ran, sh.acts = sh.ran + 1, True
     if UN in word:
         sh.hit("high", "Downloads a script and pipes it straight into a shell", rule="supply_chain")
         return UQ
@@ -243,9 +266,30 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
         return ""
     recursive = any(s == "/s" or (len(s) > 1 and "-recurse".startswith(s)) for s in switches)
     for t in targets:
-        t = re.sub(r"(?i)^\$env:(?:userprofile|homepath)", lambda _: sh.paths.home, t)
+        t = re.sub(r"^\\{1,2}[?.]\\", "", t)                  # \\?\C:\x is C:\x
+        t = re.sub(r"(?i)^(?:\$env:(?:userprofile|homepath)|%(?:userprofile|homepath|homedrive%%homepath)%)(?:\\(.*))?$",
+                   lambda m: sh.paths.home + ("/" + m.group(1).replace("\\", "/") if m.group(1) else ""), t, flags=re.S)
+        if re.match(r"\\(?:$|[\"']|[A-Za-z]:)", t):          # rd /s /q \"C:\x": the quote ends early and `\` is the whole drive
+            sh.hit("critical", f"Recursively deletes a whole drive, because of a misplaced quote ({show(t)})" if recursive else f"Deletes in the root of the drive ({show(t)})")
+            continue
+        if re.match(r"\\[^\\]", t):
+            t = "C:" + t
+        t = re.sub(r"%\w+%", UQ, t)
+        if recursive and re.fullmatch(r"[A-Za-z]:[\\/]*(?:\*(?:\.\*)?)?", plain(t)):
+            sh.hit("critical", f"Recursively deletes a whole drive ({show(t)})")
+            continue
         judge_delete(sh, env, t, recursive)
     return ""
+
+
+@handler("where-object", "select-object", "sort-object", "foreach-object", "out-null")
+def pass_on(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    return stdin
+
+
+@handler("join-path")
+def join_path(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    return "/".join(a.rstrip("/\\") for a in options(args)[1]) + "\n"
 
 
 @handler("get-childitem", "gci", "get-item", "dir")
@@ -296,6 +340,8 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 
 
 def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> None:
+    if len(sources) == 1 and dest and (to := sh.where(dest, env)) and (text := sh.read(sources[0], env)) != UQ:
+        sh.files[to] = text
     for cwd in env.cwds:
         for src in sources:
             if v := sh.paths.move(src, cwd):
@@ -318,8 +364,8 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest:
         sh.write(dest, env)
         src = sh.where(ops[0], env) if ops else None
-        if src in sh.files and (to := sh.where(dest, env)):
-            sh.files[to] = sh.files[src]
+        if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:
+            sh.files[to] = text
     return ""
 
 
@@ -753,6 +799,24 @@ def xargs(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return sh.run(rest + words, env.fork(), "")
 
 
+@handler("wsl")
+def wsl(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    i, direct = 0, False
+    while i < len(args) and args[i].startswith("-"):
+        a = args[i]
+        i += 2 if a in ("-d", "--distribution", "-u", "--user", "--cd", "--shell-type") else 1
+        direct = direct or a in ("-e", "--exec")
+        if a in ("--", "-e", "--exec"):
+            break
+    rest = args[i:]
+    if not rest:
+        return UQ
+    if not direct:
+        # wsl.exe hands the line to a login shell first, so every `$x` in it is filled in there, where it is empty.
+        rest = [re.sub(r"(?<!\\)\$\{?([A-Za-z_]\w*)\}?", lambda m: sh.paths.home if m.group(1) == "HOME" else "", plain(a)) for a in rest]
+    return sh.run(rest, env.fork(), stdin)
+
+
 @handler("ssh", "mosh", "autossh")
 def ssh(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     i = 0
@@ -832,6 +896,8 @@ def zip_(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if any(re.match(r"-[a-zA-Z]*m", a) or a == "--move" for a in args):
         for op in options(args)[1][1:]:
             judge_delete(sh, env, op, True)
+    if ops := options(args)[1]:
+        pack(sh, ops[0], ops[1:], env)
     return UQ
 
 
@@ -853,7 +919,16 @@ def tar(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if "--remove-files" in args:
         for op in options(args)[1]:
             judge_delete(sh, env, op, True)
+    for i, a in enumerate(args[:-1]):
+        if re.fullmatch(r"-?[a-zA-Z]*f|--file", a) and not re.search("[xt]", a.lstrip("-")):
+            pack(sh, args[i + 1], args[i + 2:], env)
     return UQ
+
+
+def pack(sh: "Shell", archive: str, members: list[str], env: Env) -> None:
+    """An archive of secrets is a secret."""
+    if (path := sh.where(archive, env)) and any(KEY in sh.read(m, env) for m in members):
+        sh.files[path] = KEY
 
 
 @handler("vi", "vim", "nvim", "ex", "ed", "emacs", "less", "gdb", "expect")
@@ -958,6 +1033,7 @@ def run_code(sh: "Shell", kind: str, text: str, env: Env, stdin: str, args: list
             return UQ
     sh.tick(1 + len(text) // 500)
     sql_rules(sh, show(text), client=False)
+    code_sends(sh, plain(text))
     text = plain(text)
     if re.search(r"\broguestop(\.allow\b|\s+import\b.*\ballow\b)", text):
         sh.hit("critical", "Lets an agent approve its own commands")
@@ -1006,6 +1082,9 @@ def data_program(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) 
             return (path.rstrip("/").split("/")[-1] or path) + "\n"
         if unknown(path[:1]):
             return UQ
+        if name == "realpath" or any(o in ("-f", "-e", "-m") for o in opts):
+            full = [sh.paths.resolve(plain(o), env.cwds[0] if env.cwds else None) for o in ops]
+            return "\n".join(f or UQ for f in full) + "\n"
         return (path.rstrip("/").rpartition("/")[0] or ("/" if path.startswith("/") else ".")) + "\n" if name == "dirname" else path + "\n"
     if name == "ls":
         dirs = [posix(o).rstrip("/") + "/" for o in ops if not any(g in o for g in GLOBS) and "-d" not in opts]
@@ -1025,7 +1104,17 @@ def pwd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 
 @handler("mktemp")
 def mktemp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
-    return "/tmp/tmp." + US + "\n"
+    folder, template = "/tmp", "tmp." + US
+    it = iter(args)
+    for a in it:
+        if a in ("-p", "--tmpdir"):
+            folder = next(it, folder) if a == "-p" else folder
+        elif re.match(r"-[a-z]*p.|--tmpdir=", a):
+            folder = re.sub(r"^(?:-[a-z]*?p|--tmpdir=)", "", a)
+        elif not a.startswith("-"):
+            template = re.sub(r"X{3,}", US, plain(a))
+            folder = folder if "-t" in args or "-p" in args or any(x.startswith("--tmpdir") for x in args) else "."
+    return (template if folder == "." or template.startswith("/") else folder.rstrip("/") + "/" + template) + "\n"
 
 
 @handler("seq", "nproc", "id", "uname", "hostname", "uuidgen")

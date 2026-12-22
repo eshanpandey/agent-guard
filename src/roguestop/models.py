@@ -72,6 +72,7 @@ class Finding:
 class Verdict:
     decision: str
     findings: list[Finding] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)   # what RogueStop itself could not do; for the user, not the log
     allow_code: str | None = None      # what the user can pass to `roguestop allow` (see allow.py)
     allowed_by_user: bool = False      # would have asked, but the user had allowed this exact call
 

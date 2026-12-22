@@ -113,7 +113,7 @@ flowchart LR
 * **Detectors** are small, explainable rules. Each finding is mapped to the [OWASP Top 10 for Agentic Applications (2026)](https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications/) and to MITRE ATLAS.
 * **Session state** remembers what the user asked for and what the agent has already done. If an agent reads a web page with hidden instructions and then runs a shell command, that is flagged as a hijack. Reading `~/.npmrc` and then uploading data escalates to critical.
 * **Modes:** `monitor` only logs. `guard` (the default) blocks critical actions and asks a human about high-risk ones. `enforce` blocks high and asks about medium.
-* **Audit log:** every decision goes to `~/.roguestop/audit.jsonl`, chained with SHA-256. If anyone edits or deletes a past record, `roguestop log verify` fails. Secrets are masked before writing.
+* **Audit log:** every decision goes to `~/.roguestop/audit.jsonl`, chained with SHA-256, readable only by you. If a past record is edited, removed or reordered, `roguestop log verify` reports it. Records cut from the end, or a log rewritten from scratch, can't be detected from the file alone, so copy it elsewhere if you need evidence. Common kinds of password, token and key are masked before writing.
 
 ### What it detects
 
@@ -143,7 +143,7 @@ RogueStop doesn't search the command for scary words. It parses the command line
 * **Your project's clean-up goes through.** `rm -rf ./build`, `rm -rf node_modules` and deletes in `/tmp` are not stopped. Deleting the whole project, its `.git` folder or anything outside it is.
 * **Text is only text.** `git commit -m "drop rm -rf"`, `grep 'DROP TABLE'` and a heredoc written to a file don't trigger anything.
 
-On the test corpus of [dcg](https://github.com/Dicklesworthstone/destructive_command_guard), a dedicated shell guard, RogueStop stops 183 of 189 dangerous commands and none of the 209 safe ones. dcg itself scores 188 and none. Five of RogueStop's six misses are in-project deletes such as `rm -rf ./build`, which it allows on purpose. The rules were tuned on this corpus, so read it as coverage, not as an independent test ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
+It will miss things. In a blind test of version 0.3.5, on commands its rules had never been tuned on, it stopped 127 of 211 dangerous ones and got in the way of 10 of 167 ordinary ones. The misses have since been used to improve the rules ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)).
 
 ## The Claude Code plugin
 
@@ -156,11 +156,11 @@ No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If
 | `/roguestop:report` | Summary of blocks, approvals and flags by OWASP Agentic Top 10 category |
 | `/roguestop:recent [n]` | The last flagged, blocked or asked-about tool calls |
 | `/roguestop:allow` | What was stopped in the last day, and how to let one of them through |
-| `/roguestop:verify-log` | Proves the audit log was not edited, reordered or truncated |
+| `/roguestop:verify-log` | Checks the audit log for edited, removed or reordered records |
 | `/roguestop:status` | Active mode, policy and log location |
 | `/roguestop:check <tool> <input>` | What RogueStop would do with a call, without running it |
 
-Policies work the same as below: put a `.roguestop.yaml` in the project. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`. If a policy can't be read, the plugin keeps using the default policy and says so, rather than switching off.
+Policies work the same as below. To trust a project's policy, run `python3 <plugin folder>/scripts/roguestop_lite.py trust` in that project, in your own terminal. Without PyYAML installed the plugin reads simple policies (mode, lists, rate limits, `change_freeze`); `custom_rules` need `pip install pyyaml`.
 
 ## Set up other agents
 
@@ -258,7 +258,14 @@ This covers one exact command in one folder, so allowing `git push -f origin my-
 
 ## Policy
 
-`roguestop init` writes a `.roguestop.yaml` you can edit. RogueStop finds it by searching from the agent's working directory upward. See [examples/strict-policy.yaml](https://github.com/eshanpandey/roguestop/blob/main/examples/strict-policy.yaml).
+RogueStop reads up to two policy files, on top of its defaults:
+
+* **Yours:** `~/.roguestop/policy.yaml`. It applies in every project and can change anything.
+* **The project's:** the nearest `.roguestop.yaml`, searching from the agent's working directory upward. `roguestop init` writes one. A repository you cloned can contain this file, so on its own it can only make checks **stricter**. To let it relax anything (a lower mode, disabled rules, more allowed domains, custom rules), read it and run `roguestop trust` in that folder. If the file changes, RogueStop asks you to trust it again.
+
+If `ROGUESTOP_POLICY` or `ROGUESTOP_HOME` points inside the project, the files there count as the project's, not yours. A mistake in a policy file never switches protection off. The rest of the file still applies, and the agent shows you what was ignored. Agents are stopped before they edit these files, RogueStop's own folder or their own hook settings, and they can't run `roguestop trust` themselves.
+
+See [examples/strict-policy.yaml](https://github.com/eshanpandey/roguestop/blob/main/examples/strict-policy.yaml).
 
 ```yaml
 mode: guard
@@ -305,7 +312,7 @@ When RogueStop can see the user's request (Claude Code's `UserPromptSubmit` hook
 
 ```bash
 roguestop log tail                 # recent flagged events
-roguestop log verify               # prove the log was not tampered with
+roguestop log verify               # check for edited, removed or reordered records
 roguestop report --format md       # findings by OWASP category and rule
 ```
 
@@ -337,8 +344,9 @@ It refreshes by itself when the log changes. It needs nothing beyond the package
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * Shell commands are read, not run. RogueStop can't know what a program it has never seen will do, what an existing environment variable holds, or what a remote script contains. For a script already on disk it only reports critical damage, because projects' own scripts often reset or delete things on purpose.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.
-* `roguestop allow` needs a person at a terminal, and the rules stop agents from running it or writing its files. It is still a file in your home folder, so a program the rules don't recognise could write it.
-* Hook mode fails open: if RogueStop itself crashes, the agent keeps working, and the error goes to stderr.
+* `roguestop allow` and `roguestop trust` need a person at a terminal, and the rules stop agents from running them or writing their files. Those are still files in your home folder, so a program the rules don't recognise could write them.
+* Hook mode fails open: if RogueStop itself crashes, the agent keeps working. Claude Code, Codex and Gemini CLI show you a warning when that happens; in Cursor and Copilot it only goes to stderr. A full disk or a damaged log does not stop the checks.
+* RogueStop follows secret files and credentials through pipes, variables, copies and archives to programs that send data. It does not follow them through a script it can't read, or a program it doesn't know.
 * MCP, the API proxy, Codex hooks and Gemini CLI hooks have no "ask a human" round-trip, so `ask` decisions are blocked there, with the reason shown. (`roguestop api-proxy --on-ask allow` lets them through as flags.)
 * The API proxy sees what the model asked for, not what the agent finally ran. Hooks see the real call, so use hooks where the agent has them.
 * Agents' hook systems are guardrails, not sandboxes: Codex documents tool paths that skip hooks, and several agents let a timed-out hook proceed.

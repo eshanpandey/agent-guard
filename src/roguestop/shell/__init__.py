@@ -10,9 +10,11 @@ from dataclasses import dataclass, field
 
 from .interp import Hit, Shell, TooComplex
 from .parser import Unterminated
-from .paths import Paths
+from .paths import Paths, guarded
+from .programs import sql_rules
+from .secrets import on_this_machine
 
-__all__ = ["Analysis", "Hit", "Paths", "analyse"]
+__all__ = ["Analysis", "Hit", "Paths", "analyse", "analyse_sql", "guarded", "on_this_machine"]
 
 
 @dataclass
@@ -20,6 +22,16 @@ class Analysis:
     hits: list[Hit] = field(default_factory=list)
     reads: str = ""          # arguments of every command that might read a file, with quoting and variables resolved
     complete: bool = True    # False: the command could not be followed to the end
+    uploads: list[str] = field(default_factory=list)     # hosts that curl or wget send a body to
+    web_calls: int = 0       # curl and wget commands that were understood
+    read_only: bool = False  # it only looks at files or the git history on this machine
+
+
+def analyse_sql(text: str, workspace: str, cwd: str) -> list[Hit]:
+    """What a database tool would destroy by running `text`."""
+    shell = Shell(Paths(workspace, cwd))
+    sql_rules(shell, text, client=True)
+    return shell.hits
 
 
 def analyse(command: str, workspace: str, cwd: str, powershell: bool = False) -> Analysis:
@@ -35,4 +47,4 @@ def analyse(command: str, workspace: str, cwd: str, powershell: bool = False) ->
         complete = False
     except Exception:  # a bug here must not switch the guard off: keep what was found and use the text patterns too
         complete = False
-    return Analysis(shell.hits, "\n".join(shell.cred_text), complete)
+    return Analysis(shell.hits, "\n".join(shell.cred_text), complete, shell.uploads, shell.web_calls, complete and bool(shell.ran) and not shell.acts)

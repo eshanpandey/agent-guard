@@ -35,6 +35,7 @@ def _result_text(resp: Any) -> Any:
 
 class GeminiAdapter(HookAdapter):
     agent = "gemini-cli"
+    notice_field = "systemMessage"
     post_install_note = ("Gemini CLI asks you to trust new project hooks the first time; check them with "
                          "/hooks panel.")
 

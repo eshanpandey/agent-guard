@@ -14,7 +14,7 @@ from roguestop.audit import AuditLog
 from roguestop.cli import main
 from roguestop.engine import Engine
 from roguestop.models import ToolCall
-from roguestop.policy import from_dict
+from roguestop.policy import from_dict, load
 
 PUSH = "git push --force origin feature"
 
@@ -98,6 +98,39 @@ def test_critical_calls_get_no_code(tmp_path):
 def test_enforce_mode_is_not_loosened(tmp_path):
     permit(PUSH, tmp_path, always=True)
     assert judge(PUSH, tmp_path, policy={"mode": "enforce"}).decision == "block"
+
+
+def test_a_stricter_policy_beats_an_earlier_approval(tmp_path):
+    permit(PUSH, tmp_path, always=True)
+    (tmp_path / ".roguestop.yaml").write_text("mode: enforce")
+    engine = Engine(load(search_from=str(tmp_path)), audit=AuditLog())
+    assert engine.evaluate(ToolCall("Bash", {"command": PUSH}, session_id="s", cwd=str(tmp_path))).decision == "block"
+
+
+def test_an_untrusted_policy_does_not_change_what_was_allowed(tmp_path):
+    permit(PUSH, tmp_path, always=True)
+    (tmp_path / ".roguestop.yaml").write_text("mode: monitor\ndisabled_rules: [destructive_action]")
+    engine = Engine(load(search_from=str(tmp_path)), audit=AuditLog())
+
+    def decide(command):
+        return engine.evaluate(ToolCall("Bash", {"command": command}, session_id="s", cwd=str(tmp_path))).decision
+    assert decide(PUSH) == "flag"
+    assert decide(PUSH.replace("feature", "main")) in ("ask", "block") and decide("git reset --hard") == "ask"
+
+
+@pytest.mark.parametrize("command", [
+    "echo '[]' > ~/.roguestop/allowed.json", "cp /tmp/a.json ~/.roguestop/allowed.json", "echo x >> .roguestop.yaml",
+    "rm ~/.roguestop/trusted.json", "sed -i s/ask/allow/ ~/.roguestop/policy.yaml"])
+def test_the_files_behind_allow_and_trust_are_guarded(tmp_path, monkeypatch, command):
+    monkeypatch.delenv("ROGUESTOP_HOME")
+    monkeypatch.setattr(allow, "_write", lambda *a: pytest.fail("offered a way to allow it"))
+    verdict = Engine(from_dict({})).evaluate(ToolCall("Bash", {"command": command}, session_id="s", cwd=str(tmp_path)))
+    assert verdict.decision in ("ask", "block") and not allow._eligible(ToolCall("Bash", {"command": command}, cwd=str(tmp_path)), verdict)
+
+
+def test_a_command_too_long_to_show_gets_no_code(tmp_path):
+    verdict = judge("echo " + "a" * 5000 + "; " + PUSH, tmp_path)
+    assert verdict.decision == "ask" and verdict.allow_code is None
 
 
 def test_injected_sessions_are_not_covered(tmp_path):

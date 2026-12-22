@@ -120,13 +120,40 @@ class MemoryStateStore:
         self._states[session_id] = state
 
 
+def _restore(raw: object) -> SessionState:
+    """Rebuild a saved state, dropping any field that is not the type it should be."""
+    state = SessionState()
+    if isinstance(raw, dict):
+        for name, default in asdict(state).items():
+            value = raw.get(name, default)
+            if type(value) is type(default):
+                setattr(state, name, value)
+    if state.taint not in ("none", "untrusted", "injected"):
+        state.taint = "none"
+    state.tool_times = {k: v for k, v in state.tool_times.items() if _numbers(v)}
+    state.message_times = state.message_times if _numbers(state.message_times) else []
+    state.data_instructions = [i for i in state.data_instructions if isinstance(i, dict)
+                               and all(isinstance(i.get(k), kind) for k, kind in
+                                       (("strength", str), ("source", str), ("entities", list), ("tokens", list)))]
+    for name in ("last_calls", "user_entities", "user_tokens", "user_identifiers", "clean_entities"):
+        setattr(state, name, [v for v in getattr(state, name) if isinstance(v, str)])
+    return state
+
+
+def _numbers(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(v, (int, float)) for v in value)
+
+
 class FileStateStore:
     def __init__(self, folder: str | os.PathLike[str]) -> None:
         self.folder = Path(folder)
-        self.folder.mkdir(parents=True, exist_ok=True)
 
     def lock(self, session_id: str):
-        from .audit import _locked
+        from .audit import _locked, ensure_home
+        try:
+            ensure_home(self.folder)
+        except OSError:
+            pass            # `save` reports it
         return _locked(self._path(session_id))
 
     def _path(self, session_id: str) -> Path:
@@ -134,16 +161,16 @@ class FileStateStore:
         return self.folder / f"{safe}.json"
 
     def load(self, session_id: str) -> SessionState:
-        p = self._path(session_id)
-        if not p.exists():
-            return SessionState()
         try:
-            return SessionState(**json.loads(p.read_text()))
-        except (ValueError, TypeError):
+            return _restore(json.loads(self._path(session_id).read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
             return SessionState()
 
     def save(self, session_id: str, state: SessionState) -> None:
+        from .audit import _private, ensure_home
+        ensure_home(self.folder)
         p = self._path(session_id)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(state)))
+        tmp = p.with_suffix(f".{os.getpid()}.tmp")
+        with os.fdopen(_private(tmp, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8", errors="replace") as fh:
+            fh.write(json.dumps(asdict(state)))
         os.replace(tmp, p)

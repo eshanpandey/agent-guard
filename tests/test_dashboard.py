@@ -13,6 +13,7 @@ from roguestop.dashboard.demo import write_demo_log
 from roguestop.dashboard.server import DashboardConfig, configure_access, make_server
 from roguestop.engine import Engine
 from roguestop.models import ToolCall
+from roguestop import policy
 from roguestop.policy import from_dict
 
 NOW = 1_800_000_000.0
@@ -77,6 +78,7 @@ def test_missing_log_is_empty(tmp_path):
 
 def test_policy_view_reads_nearest_file(tmp_path):
     (tmp_path / ".roguestop.yaml").write_text("mode: enforce\ndisabled_rules: [unpinned_model]\n")
+    policy.trust(tmp_path / ".roguestop.yaml")
     sub = tmp_path / "a" / "b"
     sub.mkdir(parents=True)
     view = data.policy_view(None, str(sub))
@@ -89,7 +91,7 @@ def test_policy_view_reports_broken_policy(tmp_path):
     bad = tmp_path / "bad.yaml"
     bad.write_text("mode: yolo\n")
     view = data.policy_view(str(bad), None)
-    assert view["error"] and "effective" not in view
+    assert "yolo" in view["error"] and view["effective"]["mode"] == "guard"
 
 
 def test_demo_log_is_valid_and_has_every_decision(tmp_path):

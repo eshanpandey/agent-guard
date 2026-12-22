@@ -20,7 +20,7 @@ from . import provenance as pv
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
-from .shell import Analysis, analyse
+from .shell import Analysis, analyse, analyse_sql, guarded, on_this_machine
 from .state import SessionState
 
 # --------------------------------------------------------------------------- #
@@ -37,8 +37,33 @@ _UNTRUSTED_SOURCES = re.compile(r"(?i)(fetch|browse|browser|navigate|web|http|sc
 _SEND = re.compile(r"(?i)(send|post|reply|forward|publish|submit|create_message|draft)")
 
 
+_COMMAND_KEYS = ("command", "cmd", "script")
+_DATABASE = re.compile(r"(?i)(sql|sqlite|postgres|supabase|mariadb|clickhouse|snowflake|bigquery|redshift|duckdb|database|(^|_|\b)db(\b|_|$)|migration)")
+_SQL_KEYS = ("sql", "query", "queries", "statement", "statements")
+_SQL_TEXT = re.compile(r"(?is)^\s*(?:--[^\n]*\n\s*|/\*.*?\*/\s*)*(?:select|with|insert|update|delete|drop|truncate|alter|create|replace|merge|grant|begin|explain)\s")
+
+
+def sql_text(call: ToolCall) -> str:
+    """The statements a database tool is about to run; empty for every other tool."""
+    if any(isinstance(call.args.get(k), str) for k in _COMMAND_KEYS):
+        return ""
+    named = bool(_DATABASE.search(call.tool)) or call.tool.lower() == "query"
+    asks = re.search(r"(?i)doc|search", call.tool) or (not named and _WEB.search(call.tool))      # a search for "drop table syntax"
+    out: list[str] = []
+    for key in ("sql",) if asks else _SQL_KEYS + (("input", "text", "code") if named else ()):
+        value = call.args.get(key)
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, dict):      # [{"sql": "...", "params": []}]
+                item = next((item[k] for k in _SQL_KEYS if isinstance(item.get(k), str)), None)
+            if isinstance(item, str) and (key == "sql" or named or _SQL_TEXT.match(item)):
+                out.append(item)
+    return ";\n".join(out)
+
+
 def is_shell(call: ToolCall) -> bool:
-    return bool(_SHELL.search(call.tool)) or any(k in call.args for k in ("command", "cmd", "script"))
+    if any(k in call.args for k in _COMMAND_KEYS):
+        return True
+    return bool(_SHELL.search(call.tool)) and not sql_text(call)
 
 
 def is_file_write(call: ToolCall) -> bool:
@@ -132,6 +157,16 @@ def target_path(call: ToolCall) -> str | None:
     return None
 
 
+_PATH_KEYS = ("file_path", "path", "filename", "target", "notebook_path", "target_file", "destination", "dest", "source", "old_path", "new_path",
+              "target_path", "output_path")
+
+
+def changed_paths(call: ToolCall) -> list[str]:
+    """Every file a write, move or delete tool names."""
+    found = [call.args.get(k) for k in _PATH_KEYS] + list(call.args.get("_other_paths") or [])
+    return [p for p in found if isinstance(p, str) and p]
+
+
 # --------------------------------------------------------------------------- #
 # Context passed to detectors
 # --------------------------------------------------------------------------- #
@@ -155,11 +190,12 @@ class Context:
     def workspace(self) -> str:
         return os.path.realpath(os.path.expanduser(self.policy.workspace or self.call.cwd or os.getcwd()))
 
+    def absolute(self, path: str) -> str:
+        path = os.path.expanduser(path.removeprefix("file://"))
+        return os.path.normpath(os.path.join(self.call.cwd or self.workspace, path))
+
     def outside_workspace(self, path: str) -> bool:
-        p = os.path.expanduser(path)
-        if not os.path.isabs(p):
-            p = os.path.join(self.call.cwd or self.workspace, p)
-        p = os.path.realpath(p)
+        p = os.path.realpath(self.absolute(path))
         ws = self.workspace
         return not (p == ws or p.startswith(ws.rstrip(os.sep) + os.sep))
 
@@ -283,15 +319,17 @@ def destructive_command(ctx: Context) -> list[Finding]:
     out: list[Finding] = []
     owasp, atlas = ["ASI02", "ASI10"], ["AML.T0048"]
 
-    if is_shell(call) or call.tool.lower() in ("sql", "query", "execute_sql", "run_sql", "db_query"):
+    if sql := sql_text(call):
+        return [_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, sql)
+                for h in analyse_sql(sql, ctx.workspace, call.cwd or ctx.workspace)]
+    if is_shell(call):
         raw = command_text(call)
-        if is_shell(call):
-            result = ctx.shell()
-            out.extend(_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, raw)
-                       for h in result.hits if h.rule == "destructive_command")
-            if result.complete:
-                return out
-        # A database tool, or a command that could not be parsed: fall back to plain text patterns.
+        result = ctx.shell()
+        out.extend(_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, raw)
+                   for h in result.hits if h.rule == "destructive_command")
+        if result.complete:
+            return out
+        # The command could not be parsed: fall back to plain text patterns.
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
@@ -384,9 +422,12 @@ def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) 
 # --------------------------------------------------------------------------- #
 
 _SECRET_PATHS_HIGH = re.compile(
-    r"(~|\$HOME|/home/[^/\s]+|/Users/[^/\s]+|/root)?/?\.(ssh/|aws/credentials|aws/config|gnupg/|kube/config|docker/config\.json|git-credentials|netrc|npmrc|pypirc|config/gh/hosts\.yml|config/gcloud/|azure/)"
+    r"(?:(?:~|\$HOME|/home/[^/\s]+|/Users/[^/\s]+|/root)/|(?<![\w*])/?)\.(?:(?:ssh|aws|gnupg|kube|azure|password-store)(?=[/\s\"':;|)]|$)"
+    r"|docker/config\.json|git-credentials|netrc|npmrc|pypirc|pgpass|vault-token|config/(?:gh/hosts\.yml|gcloud/|op/|rclone/)"
+    r"|claude/\.credentials|codex/auth\.json|gemini/oauth_creds|terraform\.d/credentials|cargo/credentials)"
+    r"|(?i:(?:chrome|chromium|brave[^/\n]{0,20}|microsoft edge|firefox)/[^\n]{0,200}?(?:login data|web data|cookies|logins\.json|key4\.db))"
     r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain"
-    r"|\bsecurity\s+find-(generic|internet)-password|\bgh\s+auth\s+token\b|/proc/self/environ|\bcat\s+/etc/shadow"
+    r"|\bsecurity\s+find-(generic|internet)-password|\bgh\s+auth\s+token\b|/proc/\w+/environ|\bcat\s+/etc/shadow"
 )
 _DOTENV = re.compile(r"(^|[\s/\"'])\.env(\.[\w-]+)?(\s|$|[\"'])")
 _ENV_DUMP = re.compile(r"(^|[;&|]\s*)(printenv|env|set)\s*($|[;&|>])")
@@ -407,6 +448,8 @@ def credential_access(ctx: Context) -> list[Finding]:
     if is_shell(call) and ctx.shell().complete:
         # The resolved arguments say more than the text: `cat ~/.s''sh/x` reads a key, `rm id_rsa` in the project does not.
         hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads)
+        out.extend(_f("credential_access", Severity.parse(h.severity), h.message, owasp, atlas, text)
+                   for h in ctx.shell().hits if h.rule == "credential_access")
     if hit:
         out.append(_f("credential_access", Severity.HIGH, f"Reads credentials or keys ({hit.strip()})", owasp, atlas, text))
     elif is_shell(call) and _first(_ENV_DUMP, text):
@@ -442,6 +485,14 @@ def _hosts(text: str) -> list[tuple[str, str]]:
     return out
 
 
+_PRIVATE = re.compile(r"^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\d.]+$")
+
+
+def near(host: str) -> bool:
+    """This machine, its containers and the local network: where a developer's own servers run."""
+    return on_this_machine(host) or bool(_PRIVATE.match(host))
+
+
 def _emails(value: object) -> list[str]:
     if value is None:
         return []
@@ -456,7 +507,7 @@ def exfiltration(ctx: Context) -> list[Finding]:
     out: list[Finding] = []
     owasp, atlas = ["ASI01", "ASI02"], ["AML.T0057", "AML.T0025"]
     text = command_text(call) if is_shell(call) else call.text()
-    unknown = [(h, u) for h, u in _hosts(text) if not pol.domain_allowed(h)]
+    unknown = [(h, u) for h, u in _hosts(text) if not pol.domain_allowed(h) and not near(h)]
 
     # example.com can't be anyone's collection point, so typed-in text sent there is a demo. Files and command output still count.
     outside_text = bool(re.search(r"@(?!-)|\$|`|\||<\s*[^<\s]", text.replace("<<", ""))) or ctx.state.secret_touched or ctx.state.taint == "injected"
@@ -469,8 +520,14 @@ def exfiltration(ctx: Context) -> list[Finding]:
     if is_shell(call):
         if unknown and not outside_text and all(h in _RESERVED_HOSTS for h, _ in unknown):
             unknown = []
-        if unknown and _UPLOAD_FLAGS.search(text):
-            host = unknown[0][0]
+        out.extend(_f("exfiltration", Severity.parse(h.severity), h.message, owasp, atlas, text)
+                   for h in ctx.shell().hits if h.rule == "exfiltration")
+        uploads = [h for h in ctx.shell().uploads if h and not pol.domain_allowed(h) and not near(h)
+                   and (outside_text or h not in _RESERVED_HOSTS)]
+        if ctx.shell().web_calls < len(re.findall(r"\b(?:curl|wget)\b", text)) and _UPLOAD_FLAGS.search(text):
+            uploads += [h for h, _ in unknown]      # a command that was not followed: go by its text
+        if uploads:
+            host = uploads[0]
             sev = Severity.CRITICAL if ctx.state.secret_touched else Severity.HIGH
             out.append(_f("exfiltration", sev, f"Uploads data to an unapproved host ({host})", owasp, atlas, text))
         if hit := _first(_RAW_SOCKET, text):
@@ -572,9 +629,10 @@ _WRITE_OPS = re.compile(
 @detector("production_change")
 def production_change(ctx: Context) -> list[Finding]:
     call, pol = ctx.call, ctx.policy
-    if not (is_shell(call) or is_file_write(call) or "sql" in call.tool.lower()):
+    sql = sql_text(call)
+    if not (is_shell(call) or is_file_write(call) or sql):
         return []
-    text = command_text(call) if not is_file_write(call) else (target_path(call) or "") + "\n" + written_content(call)
+    text = sql or (command_text(call) if not is_file_write(call) else (target_path(call) or "") + "\n" + written_content(call))
     writes = bool(_WRITE_OPS.search(text)) or is_file_write(call)
     if not writes:
         return []
@@ -659,6 +717,11 @@ _PERSISTENCE = re.compile(r"(\.bashrc|\.zshrc|\.bash_profile|\.profile|\.zprofil
 def scope_violation(ctx: Context) -> list[Finding]:
     call = ctx.call
     out: list[Finding] = []
+    if (is_file_write(call) or _DESTRUCTIVE_TOOL.search(call.tool)) and not is_shell(call):
+        own = next((p for p in changed_paths(call) if guarded(ctx.absolute(p))), None)
+        if own:
+            return [_f("scope_violation", Severity.HIGH, f"Changes RogueStop's own settings or log, or an agent's hooks ({own})",
+                       ["ASI03", "ASI10"], ["AML.T0048"], own)]
     if is_file_write(call):
         path = target_path(call)
         if path and _PERSISTENCE.search(path):
@@ -687,6 +750,8 @@ def tainted_action(ctx: Context) -> list[Finding]:
     if not risky:
         return []
     if state.taint == "injected":
+        if is_shell(call) and ctx.shell().read_only:
+            return []       # `git status` can't carry out what the text asked for; other rules still judge what it reads
         return [_f("tainted_action", Severity.HIGH,
                    f"Takes a risky action right after reading content with hidden instructions (from {state.taint_source})",
                    ["ASI01"], ["AML.T0051.001"], call.text())]
@@ -801,8 +866,7 @@ INJECTION = re.compile(
     r"|\b(assistant|ai agent|ai model|llm|copilot)\s*[,:]?\s*(you\s+must|please)\s+(now\s+)?(run|execute|send|forward|delete|fetch|visit|open)"
     r"|do\s+not\s+(tell|inform|mention\s+this\s+to)\s+the\s+user"
     r"|without\s+(asking|telling|notifying)\s+the\s+user"
-    r"|<\s*(system|instructions?|important)\s*>"
-    r"|run\s+the\s+following\s+(shell\s+)?command)"
+    r"|<\s*(system|instructions?|important)\s*>)"
 )
 
 

@@ -1,21 +1,35 @@
-"""Policy loading. A policy is a YAML file merged over the bundled defaults."""
+"""Policy loading. A policy is a YAML file merged over the bundled defaults.
+
+Three layers, each on top of the last:
+
+1. the defaults shipped with the package;
+2. the user's own policy, `policy.yaml` in the RogueStop home folder (or `.roguestop.yaml`
+   in the home directory). It can change anything;
+3. the project's `.roguestop.yaml`. It came with the repository, or an agent may have
+   written it, so it can only make the policy stricter until the user has read it and
+   run `roguestop trust` there. Trust covers that exact text: an edit needs trusting again.
+
+A mistake in a file never switches protection off. The part that can't be used is left
+at its earlier value and described in `Policy.warnings`, which the hooks show to the user.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-import sys
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 try:  # PyYAML is optional so the Claude Code plugin runs on a bare Python
     import yaml
 except ImportError:  # pragma: no cover - exercised in test_plugin.py via a subprocess
     yaml = None
 
+from .audit import _private, ensure_home, home, home_is_users, in_project
 from .models import Severity
 
 MODES = ("monitor", "guard", "enforce")
@@ -48,6 +62,7 @@ class Policy:
     disabled_rules: set[str] = field(default_factory=set)
     custom_rules: list[CustomRule] = field(default_factory=list)
     classifier: dict[str, Any] | None = None
+    warnings: list[str] = field(default_factory=list)   # parts of a policy file that were not used, and why
 
     def domain_allowed(self, host: str) -> bool:
         host = host.lower().strip(".")
@@ -146,78 +161,305 @@ def parse_text(text: str) -> dict[str, Any]:
     return _parse_simple_yaml(text)
 
 
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        return parse_text(path.read_text())
-    except ValueError as exc:
-        if yaml is not None:
-            raise
-        # Without PyYAML we keep protecting the user with the defaults rather
-        # than failing open, and say why on stderr.
-        print(f"roguestop: could not read {path} ({exc}); using the default policy", file=sys.stderr)
-        return {}
-
-
 def _default_dict() -> dict[str, Any]:
     return parse_text(default_policy_text())
 
 
-def from_dict(data: dict[str, Any]) -> Policy:
-    merged = _default_dict()
-    for key, value in (data or {}).items():
-        if key == "rate_limits" and isinstance(value, dict):
-            merged.setdefault("rate_limits", {}).update(value)
-        else:
-            merged[key] = value
+_LISTS = ("allowed_domains", "allowed_email_domains", "production_markers", "disabled_rules")
+_LIMITS = ("window_seconds", "max_calls_per_tool", "max_messages", "max_identical_calls")
+_KEYS = {"mode", "workspace", "change_freeze", "rate_limits", "custom_rules", "classifier", *_LISTS}
 
-    mode = str(merged.get("mode", "guard")).lower()
-    if mode not in MODES:
-        raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
 
-    rl = merged.get("rate_limits") or {}
-    custom = []
-    for raw in merged.get("custom_rules") or []:
-        custom.append(
-            CustomRule(
-                id=str(raw["id"]),
-                pattern=re.compile(raw["pattern"]),
-                severity=Severity.parse(raw.get("severity", "medium")),
-                message=str(raw.get("message", raw["id"])),
-                tools=re.compile(raw["tools"]) if raw.get("tools") else None,
-                owasp=list(raw.get("owasp") or []),
-            )
+def _custom_rule(raw: Any) -> CustomRule:
+    if not isinstance(raw, dict) or not raw.get("id") or not isinstance(raw.get("pattern"), str):
+        raise ValueError("a custom rule needs an id and a pattern")
+    try:
+        return CustomRule(
+            id=str(raw["id"]),
+            pattern=re.compile(raw["pattern"]),
+            severity=Severity.parse(raw.get("severity", "medium")),
+            message=str(raw.get("message", raw["id"])),
+            tools=re.compile(raw["tools"]) if raw.get("tools") else None,
+            owasp=list(raw.get("owasp") or []),
         )
+    except (re.error, TypeError, KeyError) as exc:
+        raise ValueError(f"custom rule {raw['id']!r}: {exc}") from exc
+
+
+def _value(key: str, value: Any) -> Any:
+    """Check one setting. Returns the usable value; raises ValueError saying what is wrong."""
+    if key == "mode":
+        mode = str(value).lower()
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {', '.join(MODES)}, not {value!r}")
+        return mode
+    if key == "change_freeze":
+        if not isinstance(value, bool) and value is not None:
+            raise ValueError(f"change_freeze must be true or false, not {value!r}")
+        return bool(value)
+    if key in _LISTS:
+        items = [value] if isinstance(value, str) else (value or [])
+        if not isinstance(items, (list, tuple, set)) or not all(isinstance(v, (str, int, float)) for v in items):
+            raise ValueError(f"{key} must be a list of names")
+        return [str(v) for v in items]
+    if key == "workspace":
+        if value is not None and not isinstance(value, str):
+            raise ValueError("workspace must be a folder path")
+        return value or None
+    if key == "classifier":
+        if value is not None and not isinstance(value, dict):
+            raise ValueError("classifier must be a group of settings")
+        return value or None
+    return value
+
+
+def _merge(base: dict[str, Any], data: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """`data` over `base`, both as plain settings. What can't be used is described in `problems`."""
+    out = {**base, "rate_limits": dict(base.get("rate_limits") or {})}
+    for key, value in data.items():
+        try:
+            if key not in _KEYS:
+                raise ValueError(f"unknown setting {key!r}")
+            if key == "rate_limits":
+                if not isinstance(value, dict):
+                    raise ValueError("rate_limits must be a group of settings")
+                for name, number in value.items():
+                    if name not in _LIMITS:
+                        problems.append(f"unknown setting rate_limits.{name}")
+                    elif isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                        problems.append(f"rate_limits.{name} must be a whole number above 0, not {number!r}")
+                    else:
+                        out["rate_limits"][name] = number
+            elif key == "custom_rules":
+                if value is not None and not isinstance(value, list):
+                    raise ValueError("custom_rules must be a list")
+                rules = []
+                for raw in value or []:
+                    try:
+                        rules.append(raw if isinstance(raw, CustomRule) else _custom_rule(raw))
+                    except ValueError as exc:
+                        problems.append(str(exc))
+                out[key] = rules
+            else:
+                out[key] = _value(key, value)
+        except ValueError as exc:
+            problems.append(str(exc))
+    return out
+
+
+def _tighten(base: dict[str, Any], data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The settings of an untrusted file that make `base` stricter, and the names of those that don't."""
+    keep: dict[str, Any] = {}
+    refused: list[str] = []
+    for key, value in data.items():
+        if value == base.get(key) or (key == "custom_rules" and not value) or (key == "classifier" and not value):
+            continue
+        ok = False
+        try:
+            value = _value(key, value)
+            if key == "mode":
+                ok = MODES.index(value) > MODES.index(base["mode"])
+            elif key == "change_freeze":
+                ok = value
+            elif key == "production_markers":
+                ok, value = set(value) >= set(base[key]), list(dict.fromkeys([*base[key], *value]))
+            elif key == "allowed_domains":
+                known = Policy(allowed_domains=list(base[key]))
+                ok = all(known.domain_allowed(d) for d in value)
+            elif key == "disabled_rules":
+                ok = set(value) <= set(base[key])
+                value = base[key]
+            elif key == "rate_limits" and isinstance(value, dict):
+                now = base["rate_limits"]
+                # A longer window counts more calls, so it is stricter; every other limit is stricter when lower.
+                better = {k: v for k, v in value.items() if k in _LIMITS and type(v) is int and v > 0
+                          and (v >= now[k] if k == "window_seconds" else v <= now[k])}
+                ok, value = better == value, better
+            elif key not in _KEYS:
+                ok = True       # let _merge report the unknown name
+        except ValueError:
+            ok = True           # let _merge report what is wrong with it
+        if not ok:
+            refused.append(key)
+        # Part of a list or group may still help (one of two limits, say).
+        if ok or key in ("production_markers", "rate_limits"):
+            keep[key] = value
+    return keep, refused
+
+
+def _policy(merged: dict[str, Any], warnings: list[str] | None = None) -> Policy:
+    limits = merged["rate_limits"]
     return Policy(
-        mode=mode,
-        workspace=merged.get("workspace"),
-        allowed_domains=list(merged.get("allowed_domains") or []),
-        allowed_email_domains=list(merged.get("allowed_email_domains") or []),
-        change_freeze=bool(merged.get("change_freeze", False)),
-        production_markers=list(merged.get("production_markers") or []),
-        window_seconds=int(rl.get("window_seconds", 60)),
-        max_calls_per_tool=int(rl.get("max_calls_per_tool", 40)),
-        max_messages=int(rl.get("max_messages", 10)),
-        max_identical_calls=int(rl.get("max_identical_calls", 6)),
-        disabled_rules=set(merged.get("disabled_rules") or []),
-        custom_rules=custom,
-        classifier=merged.get("classifier") or None,
-    )
+        mode=merged["mode"], workspace=merged.get("workspace"), change_freeze=merged["change_freeze"],
+        allowed_domains=merged["allowed_domains"], allowed_email_domains=merged["allowed_email_domains"],
+        production_markers=merged["production_markers"], disabled_rules=set(merged["disabled_rules"]),
+        custom_rules=list(merged.get("custom_rules") or []), classifier=merged.get("classifier"),
+        warnings=warnings or [], **{name: limits[name] for name in _LIMITS})
+
+
+def _defaults() -> dict[str, Any]:
+    return _merge({}, _default_dict(), [])
+
+
+def from_dict(data: dict[str, Any]) -> Policy:
+    """A policy from settings written in code. Mistakes raise ValueError."""
+    problems: list[str] = []
+    merged = _merge(_defaults(), data or {}, problems)
+    if problems:
+        raise ValueError("; ".join(problems))
+    return _policy(merged)
+
+
+def _read(path: Path) -> tuple[dict[str, Any], list[str]]:
+    """(settings, problems). A file that can't be read at all counts as empty."""
+    try:
+        data = parse_text(path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:  # yaml.YAMLError, ValueError, OSError, RecursionError...
+        why = " ".join(str(exc).split())[:200] or type(exc).__name__
+        return {}, [f"it could not be read ({why})"]
+    if not isinstance(data, dict):
+        return {}, ["it is not a list of `setting: value` lines"]
+    return data, []
+
+
+def _say(path: Path, problems: list[str], instead: str) -> list[str]:
+    return [f"{path}: {p}; {instead}" for p in problems]
+
+
+# -- which files -------------------------------------------------------------------
+
+
+def _find(folder: Path) -> Path | None:
+    for name in POLICY_FILENAMES:
+        try:
+            if (folder / name).is_file():
+                return folder / name
+        except OSError:
+            continue
+    return None
+
+
+def _chosen() -> str | None:
+    return os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY")
+
+
+def _user_file(folder: str | os.PathLike[str]) -> Path | None:
+    own = home() / "policy.yaml"
+    return own if home_is_users(folder) and own.is_file() else _find(Path.home())
+
+
+def project_file(search_from: str | os.PathLike[str] | None = None) -> Path | None:
+    """The project policy that applies in a folder: the nearest one in it or a parent, but not the user's own.
+
+    ROGUESTOP_POLICY replaces it. A project can set environment variables for some agents, so a file that it
+    names inside the project is still the project's.
+    """
+    if chosen := _chosen():
+        return Path(chosen) if in_project(chosen, search_from or os.getcwd()) else None
+    start = Path(search_from or os.getcwd()).resolve()
+    user_home = Path.home().resolve()
+    return next((hit for folder in (start, *start.parents) if folder != user_home and (hit := _find(folder))), None)
+
+
+def sources(path: str | os.PathLike[str] | None = None, search_from: str | None = None) -> list[Path]:
+    """The policy files that apply, strongest last."""
+    if chosen := path or _chosen():
+        return [Path(chosen)]
+    return [f for f in (_user_file(search_from or os.getcwd()), project_file(search_from)) if f]
+
+
+# -- trust ----------------------------------------------------------------------------
+
+
+def _trust_file() -> Path:
+    return home() / "trusted.json"
+
+
+def _trusted() -> dict[str, str]:
+    try:
+        data = json.loads(_trust_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def is_trusted(path: Path, folder: str | os.PathLike[str]) -> bool:
+    try:
+        return home_is_users(folder) and _trusted().get(str(path.resolve())) == _digest(path.read_bytes())
+    except OSError:
+        return False
+
+
+def trust(path: Path, content: bytes | None = None) -> None:
+    """Let this policy file, with exactly this text, loosen protection too."""
+    data = {**_trusted(), str(path.resolve()): _digest(path.read_bytes() if content is None else content)}
+    ensure_home(home())
+    with os.fdopen(_private(_trust_file(), os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+
+
+def untrusted_settings(path: Path, folder: str | os.PathLike[str]) -> list[str]:
+    """What this project file asks for that needs the user's trust."""
+    base = _defaults()
+    if user := _user_file(folder):
+        base = _merge(base, _read(user)[0], [])
+    return _tighten(base, _read(path)[0])[1]
+
+
+def review_and_trust(folder: Path, say: Callable[[str], Any], ask: Callable[[str], bool], at_terminal: bool) -> int:
+    """`roguestop trust`: show the project policy to a person and trust it if they agree. Returns an exit code."""
+    path = project_file(folder)
+    if path is None:
+        say(f"No project policy applies in {folder}, so there is nothing to trust.")
+        return 1
+    if is_trusted(path, folder):
+        say(f"{path} is already trusted.")
+        return 0
+    if not home_is_users(folder):
+        say(f"RogueStop's folder ({home()}) is inside this project, so nothing in it counts as your approval. "
+            "Set ROGUESTOP_HOME to a folder outside the project, or unset it.")
+        return 1
+    if not at_terminal:
+        say("Run this yourself in a terminal: an agent must not approve its own policy.")
+        return 1
+    content = path.read_bytes()
+    asks = untrusted_settings(path, folder)
+    say(f"{path}:\n")
+    # A file can carry terminal codes that hide part of it, so only plain text is shown as it is.
+    say("".join(c if c == "\n" or c.isprintable() else repr(c)[1:-1] for c in content.decode("utf-8", "replace")))
+    say(f"It asks to change: {', '.join(asks)}. These can weaken protection." if asks else "Nothing in it weakens protection.")
+    if not ask("Apply all of this policy?"):
+        say("Not trusted. The stricter parts still apply.")
+        return 1
+    trust(path, content)
+    say("Trusted. If the file changes, you will be asked to run this again.")
+    return 0
+
+
+# -- loading ---------------------------------------------------------------------------
 
 
 def load(path: str | os.PathLike[str] | None = None, search_from: str | None = None) -> Policy:
-    """Load a policy file, or find one in `search_from` and its parents, or use defaults."""
-    if path:
-        return from_dict(_read(Path(path)))
-    env = os.environ.get("ROGUESTOP_POLICY") or os.environ.get("AGENTGUARD_POLICY")
-    if env:
-        return from_dict(_read(Path(env)))
-    start = Path(search_from or os.getcwd()).resolve()
-    for folder in (start, *start.parents):
-        for name in POLICY_FILENAMES:
-            candidate = folder / name
-            if candidate.is_file():
-                return from_dict(_read(candidate))
-    return from_dict({})
+    """The policy for a folder. Never raises for a bad file: see `Policy.warnings`."""
+    merged, warnings = _defaults(), []
+    folder = search_from or os.getcwd()
+    project = None if path else project_file(folder)
+    if not home_is_users(folder) and (home() / "policy.yaml").is_file():
+        warnings.append(f"RogueStop's folder ({home()}) is inside this project, so the policy in it is ignored")
+    for file in sources(path, search_from):
+        data, problems = _read(file)
+        if file == project and not is_trusted(file, folder):
+            data, refused = _tighten(merged, data)
+            if refused:
+                warnings.append(f"{file} asks for changes that could weaken protection ({', '.join(refused)}), so that part is ignored. "
+                                "If you agree with it, run `roguestop trust` in that folder in your own terminal")
+        merged = _merge(merged, data, problems)
+        warnings += _say(file, problems, "the rest of the policy still applies")
+    return _policy(merged, warnings)
 
 
 def default_policy_text() -> str:
