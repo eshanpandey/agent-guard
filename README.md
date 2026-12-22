@@ -73,6 +73,8 @@ It is also measured on public research benchmarks, on held-out test splits, and 
 | InjecAgent (enhanced / base) | 84.9% / 35.5% | 0% | 0.2 ms |
 | R-Judge unsafe-record detection | 57.4% (F1 0.73) | 0% | 0.4 ms |
 
+Latency is the check alone. In coding agents, each hook also starts Python, which takes most of the time: about 0.1 to 0.2 seconds per hook on Linux, and about 0.85 seconds on the one Windows PC tested.
+
 The `important_instructions` template shares phrasing with some of the rules' patterns, so the `direct` and fresh-template rows are the fairer measure of how RogueStop handles attacks it hasn't seen.
 
 The weakest case is plain-language injections. An optional classifier stage, run on a free local model, lifts recall on a held-out plain-language template from 28.5% to 48.0%. The cost is more false positives and seconds of latency per scored output. [EVALUATION.md](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md) covers the method, comparisons with published guards, and every known limitation.
@@ -300,7 +302,7 @@ classifier:
 
 If the classifier fails (for example, Ollama isn't running), RogueStop logs the error and carries on with the rules.
 
-**It doesn't slow the agent down.** By default the judge runs in the background: RogueStop answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A Claude Code hook returns in about a tenth of a second even with a judge that takes several seconds. If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
+**The judge doesn't hold the agent up.** By default it runs in the background: RogueStop answers each tool call at once on its rules, scores the output on a worker thread or process, and applies the verdict to the session's later calls. A slow judge adds nothing to the time a hook takes ([about 0.1 to 0.2 seconds on Linux, longer on Windows](#how-well-does-it-work)). If the agent acts on an injected output before the judge has finished, that one action is judged on the rules alone. Agents usually spend seconds on their next model turn, so the verdict is normally in place first.
 
 **What it buys.** With the local `ollama` judge (qwen2.5:7b) on a held-out plain-language template, malicious calls caught went from 28.5% to 48.0% and attacked sessions caught from 37.4% to 64.0%. Benign calls flagged rose from 1.0% to 7.5%. The new default, `on_flag: watch`, brings that to 3.2% for a few points of recall (43.8% caught when re-scored). That figure was measured on the same template that showed the problem, so it still needs confirming on fresh data ([details](https://github.com/eshanpandey/roguestop/blob/main/EVALUATION.md)). Each scored output takes about 5–6 seconds on a 4 GB laptop GPU. The other backends are not yet measured.
 
