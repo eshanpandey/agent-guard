@@ -1,0 +1,65 @@
+name: It missed something dangerous
+description: An agent did, or could do, damage by accident and RogueStop let it through.
+title: "Missed something dangerous: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Before you paste anything, remove passwords, tokens, keys, private host names, customer data and your user name in file paths. RogueStop's log masks common secrets, but not all of them.
+  - type: markdown
+    attributes:
+      value: |
+        **Did you find a way to get past RogueStop on purpose** (hiding or rewording a command, or switching the guard off)? Don't post it here. [Report it privately](https://github.com/eshanpandey/roguestop/security/advisories/new) instead.
+
+        Please don't run a dangerous command again to test it. `roguestop check "..."` or `/roguestop:check Bash "..."` says what RogueStop would do without running it.
+  - type: input
+    id: version
+    attributes:
+      label: RogueStop version
+      description: "Run `/roguestop:status` in Claude Code, or `roguestop --version`. Write \"unknown\" if neither works."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: "For example Windows 11, macOS 15 or Ubuntu 24.04."
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code (plugin)
+        - Claude Code (package)
+        - Codex CLI
+        - Gemini CLI
+        - Copilot CLI
+        - Cursor
+        - Just `roguestop check`
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command or tool call
+      description: Copy it exactly. If it ran a script, include the lines that did the damage.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, or would have happened
+      description: "For example, which files or branch were lost. Also say which mode the agent was in (default, auto, bypass) if you know."
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed secrets and private details from everything above.
+          required: true
