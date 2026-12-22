@@ -177,9 +177,10 @@ def test_background_worker_process_updates_state_file_and_audit_log(tmp_path, mo
     import json as _json
     import threading
     import time
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import BaseHTTPRequestHandler
 
     from roguestop.audit import AuditLog
+    from roguestop.httpserver import LocalServer
     from roguestop.state import FileStateStore
 
     class Judge(BaseHTTPRequestHandler):
@@ -196,7 +197,7 @@ def test_background_worker_process_updates_state_file_and_audit_log(tmp_path, mo
         def log_message(self, *a):
             pass
 
-    srv = HTTPServer(("127.0.0.1", 0), Judge)
+    srv = LocalServer(("127.0.0.1", 0), Judge)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setenv("OLLAMA_HOST", f"http://127.0.0.1:{srv.server_port}")
     try:

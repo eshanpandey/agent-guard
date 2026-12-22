@@ -178,3 +178,18 @@ def test_tmpdir_is_not_assumed_elsewhere(monkeypatch, command, temp):
     """sudo sh -c 'd=$(mktemp -d); rm -rf "$d"'"""])
 def test_tmpdir_still_works_where_it_is_inherited(command):
     assert not stopped(command)
+
+
+def test_local_servers_start_without_a_name_lookup(monkeypatch):
+    """On some Macs looking up this computer's name takes half a minute."""
+    import socket
+
+    from roguestop.dashboard.server import DashboardConfig, make_server
+    from roguestop.integrations import api_proxy
+
+    def looked_up(*args):
+        raise AssertionError("looked up a host name")
+    monkeypatch.setattr(socket, "getfqdn", looked_up)
+    for server in (make_server("127.0.0.1", 0, DashboardConfig(log_path=Path("unused"))), api_proxy.serve("127.0.0.1", 0)):
+        assert server.server_port
+        server.server_close()

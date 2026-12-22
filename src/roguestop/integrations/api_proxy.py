@@ -42,6 +42,7 @@ from typing import Any, Callable, Iterable, Iterator
 
 from ..audit import AuditLog, home
 from ..engine import Engine
+from ..httpserver import LocalServer
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
@@ -704,4 +705,4 @@ def serve(host: str = "127.0.0.1", port: int = 8787, cfg: ProxyConfig | None = N
           guard: Guard | None = None) -> ThreadingHTTPServer:
     cfg = cfg or ProxyConfig()
     guard = guard or Guard(on_ask=cfg.on_ask)
-    return ThreadingHTTPServer((host, port), make_handler(guard, cfg))
+    return LocalServer((host, port), make_handler(guard, cfg))

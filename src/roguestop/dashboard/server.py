@@ -16,6 +16,7 @@ from importlib import resources
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from ..httpserver import LocalServer
 from . import data
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
@@ -141,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(host: str, port: int, cfg: DashboardConfig) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {"cfg": cfg})
-    srv = ThreadingHTTPServer((host, port), handler)
+    srv = LocalServer((host, port), handler)
     srv.daemon_threads = True
     return srv
 
