@@ -62,8 +62,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
-      # Names each test and prints where one is stuck, should one hang.
-      - run: pytest -v -o faulthandler_timeout=60
+      # Prints where a test is stuck, and which were slowest.
+      - run: pytest -q -o faulthandler_timeout=60 --durations=5
       - name: Incident replay benchmark
         run: roguestop replay
 

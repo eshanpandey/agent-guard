@@ -117,6 +117,8 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
             return sh.script(raw, args, env, stdin)
     # An unknown program may run another one: `poetry run python -c ...`, `docker exec db rm -rf ...`.
     inner = env.fork(remote="container") if name in ("docker", "podman", "nerdctl", "kubectl", "oc", "docker-compose") else env
+    if name == "nsenter":                # another process's world: its environment may not be ours
+        inner = env.elsewhere()
     tried = 0
     for i, a in enumerate(args):
         if not unknown(a) and known(base_name(a)) and base_name(a) not in ("read", "set", "test", "export", "exec", "eval", "source", ".", "cd"):
