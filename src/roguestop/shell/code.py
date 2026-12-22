@@ -606,7 +606,7 @@ def check_script(sh: "Shell", kind: str, code: str, env: "Env") -> str:
     from .programs import judge_delete, judge_move
     if kind in ("osascript",):
         for m in re.finditer(r'do shell script\s+"((?:\\.|[^"\\])*)"', code):
-            sh.text(m.group(1).replace('\\"', '"'), env.fork(), lenient=True)
+            sh.text(m.group(1).replace('\\"', '"'), env.elsewhere(), lenient=True)
         for m in re.finditer(r'''doShellScript\(\s*(["'`])((?:\\.|(?!\1).)*)\1''', code, re.S):       # the same in JavaScript
             sh.text(re.sub(r"\\(.)", r"\1", m.group(2)), env.fork(), lenient=True)
         said = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)      # what it does, without the text it shows

@@ -53,11 +53,19 @@ class Env:
     maybe: bool = False       # inside a branch that may not run
     remote: str = ""          # "container" or "ssh"
     calls: int = 0
+    foreign: bool = False     # started by sudo, su, env -i and the like: it may not get the hook's environment
 
     def fork(self, **changes: object) -> "Env":
         new = replace(self, vars={k: list(v) for k, v in self.vars.items()}, aliases=dict(self.aliases), funcs=dict(self.funcs),
                       git_aliases=dict(self.git_aliases), cwds=list(self.cwds))
         return replace(new, **changes) if changes else new
+
+    def elsewhere(self) -> "Env":
+        """A child that does not inherit the temp variables, so only what it sets itself is known."""
+        new = self.fork(foreign=True)
+        for name in TEMP_VARS:
+            new.vars.pop(name, None)
+        return new
 
     def assign(self, name: str, value: str) -> None:
         value = value[:MAX_TEXT]
@@ -276,6 +284,8 @@ class Shell:
         if name == "CLAUDE_PROJECT_DIR":
             return self.paths.workspace
         if name in TEMP_VARS:
+            if env.foreign or env.remote:
+                return None      # empty there, more likely than not: `"$TMPDIR/"*` would be `/*`
             # macOS sets TMPDIR for everyone, and the hook sees the same one. Only a real temp folder is taken at its word.
             folder = self.paths.posix(os.environ.get(name, ""))
             return folder if self.paths.temp(folder.rstrip("/") + "/x") == "inside" else None
@@ -305,7 +315,7 @@ class Shell:
         if op in (":-", "-", ":=", "="):
             if name in env.vars or val or (name.isdigit() and val is not None):
                 val = val or arg
-            elif name in TEMP_VARS and not os.environ.get(name):
+            elif name in TEMP_VARS and not os.environ.get(name) and not (env.foreign or env.remote):
                 val = arg
             else:
                 val = None
@@ -489,6 +499,9 @@ class Shell:
             if not node.words:
                 env.assign(name, text)
         fields = [f for w in node.words for f in self.expand(w, env)]
+        given = {n: self.joined(v, env) for n, _, v in node.assigns if n in TEMP_VARS and isinstance(v, Word)} if fields else {}
+        kept = {n: env.vars.get(n) for n in given}
+        env.vars.update({n: [v] for n, v in given.items()})       # `TMPDIR=/ sh -c ...`: the child sees this one
         stdin, outs = self.redirects(node.redirs, env, stdin)
         out = ""
         if fields:
@@ -518,6 +531,10 @@ class Shell:
             out = stdin
         elif outs:
             out = stdin if node.redirs and any(r.op in ("<", "<<<") or r.heredoc for r in node.redirs) else ""
+        for name, old in kept.items():
+            env.vars.pop(name, None)
+            if old:
+                env.vars[name] = old
         self.save(outs, out, env)
         return "" if outs else out
 

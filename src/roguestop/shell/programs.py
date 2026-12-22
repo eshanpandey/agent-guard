@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from . import code as code_rules
 from .git import run_git
-from .interp import Env, decode, printf
+from .interp import TEMP_VARS, Env, decode, printf
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
@@ -753,10 +753,16 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
     valued, skip = WRAPPERS[name]
     if name == "command" and any(re.fullmatch(r"-[pvV]*[vV][pvV]*", a) for a in args[:1]):
         return "/usr/bin/" + args[1] + "\n" if len(args) > 1 and not unknown(args[1]) else UQ
-    inner = env
+    inner = env.elsewhere() if name in ("sudo", "doas", "chroot", "gosu", "su-exec", "systemd-run") else env
     i = 0
     while i < len(args):
         a = args[i]
+        if name == "env" and (a in ("-", "-i", "--ignore-environment") or re.match(r"-[0v]*i|(?:-u|--unset=)(?:TMPDIR|TEMP|TMP)$", a)
+                              or a in ("-u", "--unset") and args[i + 1:i + 2] and args[i + 1] in TEMP_VARS):
+            inner = inner.elsewhere()
+        if name in ("env", "sudo") and (m := re.match(r"(TMPDIR|TEMP|TMP)=(.*)", plain(a), re.S)):
+            inner = inner.fork()
+            inner.vars[m.group(1)] = [m.group(2)]
         if a == "--":
             i += 1
             break
@@ -766,7 +772,7 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
             return sh.text(" ".join([plain(text)] + [shlex.quote(plain(r)) for r in rest]), env.fork(), stdin)
         if name in ("env", "sudo") and (m := re.match(r"(?:-C|-D|--chdir=?)(.*)", a, re.S)):
             where = m.group(1) or (args[i + 1] if i + 1 < len(args) else "")
-            inner = env.fork()
+            inner = inner.fork()
             cd(sh, "cd", [where] if where else [], inner, "")
             i += 1 if m.group(1) else 2
             continue
@@ -917,7 +923,7 @@ def wsl(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if not direct:
         # wsl.exe hands the line to a login shell first, so every `$x` in it is filled in there, where it is empty.
         rest = [re.sub(r"(?<!\\)\$\{?([A-Za-z_]\w*)\}?", lambda m: sh.paths.home if m.group(1) == "HOME" else "", plain(a)) for a in rest]
-    return sh.run(rest, env.fork(), stdin)
+    return sh.run(rest, env.elsewhere(), stdin)
 
 
 @handler("ssh", "mosh", "autossh")
@@ -939,6 +945,8 @@ _STRING_OPTION = {"su": ("-c", "--command", "--session-command"), "runuser": ("-
 
 @handler("su", "runuser", "script", "sg", "vagrant", "flock", "nix-shell", "nix", "gcloud", "at", "batch")
 def string_runner(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    if name in ("su", "runuser", "vagrant", "gcloud"):
+        env = env.elsewhere()
     for i, a in enumerate(args):
         for opt in _STRING_OPTION[name]:
             if a == opt or (len(opt) == 2 and re.fullmatch(r"-[a-z]*c", a) and opt == "-c"):
