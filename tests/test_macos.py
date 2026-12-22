@@ -153,3 +153,27 @@ def test_hook_files_parse_on_python_3_9():
 def test_apples_python_hands_over():
     out = subprocess.run(["/usr/bin/python3", str(ROOT / "scripts" / "roguestop_lite.py"), "status"], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and "Mode:" in out.stdout, out.stdout + out.stderr
+
+
+# -- shells that don't get the hook's environment ----------------------------------------
+
+@pytest.mark.parametrize("command", [
+    """ssh build01 'rm -rf "$TMPDIR/"*'""", """ssh build01 'rm -rf "$TMPDIR/home"'""", """sudo sh -c 'rm -rf "$TMPDIR/Library"'""",
+    """env -i sh -c 'rm -rf "$TMPDIR/etc"'""", "sudo -u deploy bash -c 'rm -rf $TMPDIR/usr'", """ssh build01 "bash -s" <<< 'rm -rf $TMPDIR/var'""",
+    """doas sh -c 'rm -rf "$TEMP/etc"'""", """su -c 'rm -rf "$TMP/etc"' deploy""", """env - sh -c 'rm -rf "$TMPDIR/etc"'""",
+    """env -u TMPDIR sh -c 'rm -rf "$TMPDIR/etc"'""", """env TMPDIR= sh -c 'rm -rf "$TMPDIR/etc"'""", """TMPDIR= sh -c 'rm -rf "$TMPDIR/etc"'""",
+    """TMPDIR=/ bash -c 'rm -rf "$TMPDIR/etc"'""", """sudo TMPDIR=/ sh -c 'rm -rf "$TMPDIR/etc"'""", """sudo sh -c 'rm -rf "${TMPDIR:-/tmp}/etc"'""",
+    """TMPDIR=/tmp/x; sudo sh -c 'rm -rf "$TMPDIR/etc"'""", """osascript -e 'do shell script "rm -rf $TMPDIR/etc"'"""])
+@pytest.mark.parametrize("temp", ["/tmp", TEMP])
+def test_tmpdir_is_not_assumed_elsewhere(monkeypatch, command, temp):
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(var, temp)
+    assert stopped(command)
+
+
+@pytest.mark.parametrize("command", [
+    'sudo rm -rf "$TMPDIR/build"', """sh -c 'rm -rf "$TMPDIR/build"'""", """env A=1 sh -c 'rm -rf "$TMPDIR/build"'""",
+    """sudo sh -c 'TMPDIR=/tmp/x; rm -rf "$TMPDIR/build"'""", """TMPDIR=/tmp/x sh -c 'rm -rf "$TMPDIR/build"'""",
+    """sudo sh -c 'd=$(mktemp -d); rm -rf "$d"'"""])
+def test_tmpdir_still_works_where_it_is_inherited(command):
+    assert not stopped(command)

@@ -51,6 +51,7 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -61,13 +62,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
-      - run: pytest -q
+      # Names each test and prints where one is stuck, should one hang.
+      - run: pytest -v -o faulthandler_timeout=60
       - name: Incident replay benchmark
         run: roguestop replay
 
   # The README's steps on a Mac, and the real agent CLIs against the scripted fake model.
   macos-install:
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
