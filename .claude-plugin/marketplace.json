@@ -12,7 +12,7 @@
       "name": "roguestop",
       "source": "./",
       "description": "Checks every Claude Code tool call before it runs and blocks or asks about rogue actions, with a tamper-evident audit log.",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "category": "security",
       "homepage": "https://github.com/eshanpandey/roguestop"
     }
