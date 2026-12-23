@@ -467,12 +467,27 @@ def load(path: str | os.PathLike[str] | None = None, search_from: str | None = N
             if refused:
                 warnings.append(f"{file} asks for changes that could weaken protection ({', '.join(refused)}), so that part is ignored. "
                                 "If you agree with it, run `roguestop trust` in that folder in your own terminal")
+        global _unattended
         was_unattended = merged.get("unattended", False)
         merged = _merge(merged, data, problems)
         if file == project and was_unattended:  # trusted or not, a project can't switch this off
             merged["unattended"] = True
         warnings += _say(file, problems, "the rest of the policy still applies")
+        # Noted file by file: a later file may take so long that the hook answers without the rest.
+        _unattended = _unattended or merged.get("unattended", False) is True
     return _policy(merged, warnings)
+
+
+_unattended = False     # a policy read so far turns unattended mode on
+
+
+def seen_unattended() -> bool:
+    return _unattended
+
+
+def forget_seen() -> None:
+    global _unattended
+    _unattended = False
 
 
 def unattended_env() -> bool:

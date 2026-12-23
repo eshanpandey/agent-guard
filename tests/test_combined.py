@@ -112,3 +112,28 @@ def test_without_signals_a_late_finish_waits_for_the_timers_answer():
     env = {**os.environ, "ROGUESTOP_DEADLINE": "0.05", "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
     done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
     assert done.stdout.split() == ["timer"]
+
+
+def test_unattended_in_the_users_policy_holds_when_a_later_file_is_too_slow(monkeypatch, tmp_path):
+    from roguestop import policy, watchdog
+
+    first, slow = tmp_path / "policy.yaml", tmp_path / "slow.yaml"
+    first.write_text("unattended: true\n")
+    slow.write_text("mode: enforce\n")
+    read = policy._read
+
+    def stall(path):
+        if path == slow:
+            raise KeyboardInterrupt     # stands for the time limit going off in the middle of this file
+        return read(path)
+
+    monkeypatch.setattr(policy, "_read", stall)
+    monkeypatch.setattr(policy, "sources", lambda *a, **k: [first, slow])
+    monkeypatch.delenv("ROGUESTOP_UNATTENDED", raising=False)
+    policy.forget_seen()
+    with pytest.raises(KeyboardInterrupt):
+        policy.load()
+    try:
+        assert str(watchdog.unchecked().decision) == "block"
+    finally:
+        policy.forget_seen()
