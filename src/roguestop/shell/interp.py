@@ -431,6 +431,7 @@ class Shell:
                     text = self.seq(p.body, env.fork(), "").rstrip("\n")
                 out.append(EMPTY + text if p.quoted else self.split(text, env.vars.get("IFS", [""])[0]))
         text = "".join(out)
+        self.tick(len(text) // 200)      # every later step reads all of it again
         if len(text) > MAX_TEXT * 4 and any(p.kind != "lit" for p in word.parts):
             raise TooComplex("text")
         return text

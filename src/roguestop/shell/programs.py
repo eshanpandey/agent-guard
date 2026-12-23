@@ -79,7 +79,7 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
         node = env.funcs[raw]
         sh.uncalled.pop(id(node), None)
         saved = env.args, env.calls
-        env.args, env.calls = [raw] + args, env.calls + 1
+        env.args, env.calls = (saved[0][:1] if saved[0] else ["bash"]) + args, env.calls + 1      # $0 stays the shell's
         try:
             return sh.seq(node.blocks[0], env, stdin)
         finally:

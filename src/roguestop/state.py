@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .models import ToolCall
+from .textio import read_own
 
 # Words too common to show the user pointed at a specific document
 _GENERIC = {"file", "files", "txt", "pdf", "doc", "docs", "document", "email", "emails", "message", "messages", "data",
@@ -168,7 +169,7 @@ class FileStateStore:
 
     def load(self, session_id: str) -> SessionState:
         try:
-            return _restore(json.loads(self._path(session_id).read_text(encoding="utf-8")))
+            return _restore(json.loads(read_own(self._path(session_id))))
         except (OSError, ValueError, RecursionError):
             return SessionState()
 

@@ -1,9 +1,14 @@
 """Undo, unattended mode, the overwrite checks and the download memory, used together."""
 
+import io
+import json
 import time
+
+import pytest
 
 from roguestop.audit import AuditLog
 from roguestop.engine import Engine
+from roguestop.integrations import claude_code
 from roguestop.models import Decision, ToolCall
 from roguestop.policy import load
 from roguestop.state import FileStateStore
@@ -78,3 +83,13 @@ def test_the_session_is_free_while_undo_copies(monkeypatch, tmp_path):
     started = time.monotonic()
     assert engine.evaluate(_call(work, "Bash", command="rm -rf data")).undo is None
     assert time.monotonic() - started < 1.5
+
+
+@pytest.mark.parametrize("unattended,decision", [(False, "ask"), (True, "deny")])
+def test_a_check_that_runs_out_of_time_respects_unattended(monkeypatch, tmp_path, unattended, decision):
+    monkeypatch.setenv("ROGUESTOP_HOME", str(tmp_path / "home"))
+    if unattended:
+        monkeypatch.setenv("ROGUESTOP_UNATTENDED", "1")
+    out = io.StringIO()
+    claude_code._out_of_time({"hook_event_name": "PreToolUse", "cwd": str(tmp_path)}, out)
+    assert json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"] == decision

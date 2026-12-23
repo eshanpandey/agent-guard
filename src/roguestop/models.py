@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
@@ -47,6 +48,15 @@ class ToolCall:
     timestamp: float = field(default_factory=time.time)
     # Optional tool metadata, e.g. MCP annotations {"readOnlyHint": true, "destructiveHint": false}
     meta: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        """Make odd input safe to check. A value the checks trip over would let the call through."""
+        self.tool = str(self.tool).encode("utf-8", "replace").decode()        # half an emoji can't be hashed or logged
+        self.session_id = self.session_id if isinstance(self.session_id, str) else str(self.session_id)
+        if not isinstance(self.args, dict):
+            self.args = {} if self.args is None else {"input": self.args}
+        self.args = _shallow(self.args)
+        self.cwd = _usable_folder(self.cwd)
 
     def text(self) -> str:
         """All argument values flattened into one string, for pattern matching."""
@@ -108,6 +118,43 @@ class Verdict:
             **({"undo": self.undo} if self.undo else {}),
             **({"unattended": True} if self.unattended else {}),
         }
+
+
+_MAX_DEPTH = 40
+
+
+def _shallow(value: Any, depth: int = 0) -> Any:
+    """`value`, with anything nested absurdly deep replaced by its text, so that nothing runs out of stack."""
+    if isinstance(value, (dict, list, tuple)):
+        if depth >= _MAX_DEPTH:
+            found, rest = [], [value]
+            while rest:
+                item = rest.pop()
+                if isinstance(item, dict):
+                    rest.extend(reversed(list(item.values())))
+                elif isinstance(item, (list, tuple)):
+                    rest.extend(reversed(item))
+                elif item is not None:
+                    found.append(str(item))
+            return "\n".join(found)
+        if isinstance(value, dict):
+            return {k: _shallow(v, depth + 1) for k, v in value.items()}
+        return [_shallow(v, depth + 1) for v in value]
+    return value
+
+
+def _usable_folder(cwd: Any) -> str | None:
+    """`cwd` if the file system can be asked about it (it need not exist), else None."""
+    if not isinstance(cwd, str) or not cwd:
+        return None
+    try:
+        cwd.encode()
+        os.stat(cwd)
+    except (FileNotFoundError, NotADirectoryError, PermissionError):
+        pass
+    except (OSError, ValueError):       # too long, a null byte, half an emoji
+        return None
+    return cwd
 
 
 def _flatten(value: Any) -> str:

@@ -326,6 +326,12 @@ def prune(keep: str = "") -> None:
     """Delete snapshots past their age, then the oldest until the rest fit. `keep` stays."""
     rows = snapshots()
     total, count, now = sum(s["size"] for s in rows), len(rows), time.time()
+    for half in folder().glob(".tmp-*"):     # left by a hook that was stopped in the middle of a copy
+        try:
+            if now - half.stat().st_mtime > 600:
+                shutil.rmtree(half, ignore_errors=True)
+        except OSError:
+            pass
     for s in rows:
         if s["id"] == keep or (now - s["at"] <= KEEP_SECONDS and total <= KEEP_BYTES and count <= KEEP_COUNT):
             continue

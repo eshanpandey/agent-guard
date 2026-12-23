@@ -22,7 +22,8 @@ from ..engine import Engine
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
-from ..textio import read_json, write_json  # noqa: F401  (used by the adapters)
+from ..textio import read_event, read_json, write_json  # noqa: F401  (used by the adapters)
+from ..watchdog import MESSAGE, deadline, unchecked
 from .normalize import call_cwd, normalize
 
 PRE, POST, PROMPT, SKIP = "pre", "post", "prompt", "skip"
@@ -128,16 +129,34 @@ class HookAdapter:
 
     def run(self, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, stderr: TextIO = sys.stderr) -> int:
         try:
-            event = json.load(stdin)
-            reply = self.handle(event)
+            event = read_event(stdin)
+            with deadline(lambda: self._write(self._out_of_time(event), stdout, stderr)):
+                reply = self.handle(event)
         except Exception as exc:  # never break the user's agent because of us
             reply = self.notice(self.reply_error(exc), [f"it failed and let this call through unchecked ({exc})"])
+        return self._write(reply, stdout, stderr)
+
+    def _write(self, reply: HookReply, stdout: TextIO, stderr: TextIO) -> int:
         if reply.stderr:
-            print(reply.stderr, file=stderr)
+            print(reply.stderr, file=stderr, flush=True)
         if reply.stdout is not None:
             json.dump(reply.stdout, stdout)
             stdout.write("\n")
+            stdout.flush()
         return reply.exit_code
+
+    def _out_of_time(self, event: dict[str, Any]) -> HookReply:
+        """Too slow to finish: ask before a call, and say so after one or after a prompt."""
+        ev = self.parse(event)
+        monitoring = unattended = False
+        try:
+            policy = load_policy(search_from=ev.call.cwd if ev.call else event.get("cwd"))
+            monitoring, unattended = policy.mode == "monitor", policy.unattended
+        except Exception:
+            pass
+        if ev.kind == PRE and not monitoring:
+            return self.reply_pre(unchecked(unattended), ev)
+        return self.notice(HookReply(), [MESSAGE.lower()])
 
 
 def default_engine(cwd: str | None) -> Engine:

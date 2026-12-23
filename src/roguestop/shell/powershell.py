@@ -126,7 +126,7 @@ def flatten(s: str, depth: int = 0) -> str:
     out: list[str] = []
     phrases: set[str] = set()       # variables that hold one text with spaces in it: PowerShell never splits those into words
     i, start, first = 0, True, ""
-    looks = 200     # how often to look for a closing bracket far ahead: each look can cross the whole text
+    looks = 2_000_000       # characters to cross looking for closing brackets: an unclosed one crosses the whole text
     while i < len(s):
         c = s[i]
         if s.startswith("<#", i):
@@ -167,16 +167,21 @@ def flatten(s: str, depth: int = 0) -> str:
             if m := _OPENER.match(s, i) or _CMD_IF.match(s, i) or _CALL.match(s, i):
                 i = m.end()
                 continue
-            looks -= c in "[("
-            if looks > 0 and (m := _STATIC.match(s, i)) and s[_match(s, m.end()) - 1] == ")":
-                text, i = _static(m, s, depth)
-                out.append(text)
-                start = False
-                continue
-            if c == "(" and looks > 0 and (m := _DELETE_METHOD.match(s, end := _match(s, i))):        # (Get-Item x).Delete($true)
-                out.append(f"remove-item {'-recurse ' if m.group(1) else ''}$({flatten(s[i + 1:end - 1], depth + 1)})")
-                i, start = m.end(), False
-                continue
+            if looks > 0 and (m := _STATIC.match(s, i)):
+                end = _match(s, m.end())
+                looks -= end - m.end()
+                if s[end - 1] == ")":
+                    text, i = _static(m, s, depth)
+                    out.append(text)
+                    start = False
+                    continue
+            if c == "(" and looks > 0:
+                end = _match(s, i)
+                looks -= end - i
+                if m := _DELETE_METHOD.match(s, end):        # (Get-Item x).Delete($true)
+                    out.append(f"remove-item {'-recurse ' if m.group(1) else ''}$({flatten(s[i + 1:end - 1], depth + 1)})")
+                    i, start = m.end(), False
+                    continue
             if c == "$" and (v := _VAR.match(s, i)) and (m := _DELETE_METHOD.match(s, v.end())):
                 out.append(f"remove-item {'-recurse ' if m.group(1) else ''}{_var(v)}")
                 i, start = m.end(), False
