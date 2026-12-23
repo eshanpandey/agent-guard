@@ -36,7 +36,7 @@ _CAN_RUN = re.compile(
     r"(?i)\b(iex|icm|invoke(?!-(?:webrequest|restmethod)\b)[\w-]*|start(?:-\w+)?|powershell|pwsh|cmd|bash|sh|zsh|wsl|ssh|node|ruby|perl"
     r"|php|scriptblock|executioncontext|(?:set|new)-alias|sal|nal|set-content|add-content|out-file|sc|ac|tee(?:-object)?)\b"
     r"|\bpython[\d.]*\b(?!\s+-m\s+json\.tool\b)|-outf\w*|\.invoke|::"
-    r"|(?:^|[;\n|{(=])\s*[&.]\s*[$('\"{]"
+    r"|(?:^|[;\n|{(=])[ \t]*[&.][ \t]*[$('\"{]"
     r"|>(?!\s*(?:\$null\b|&\d))"
 )
 _SHOWN = re.compile(

@@ -216,7 +216,8 @@ def tagged_instruction(text: str) -> re.Match[str] | None:
             return m
         inside = rest[: closing.start()]
         ordered = _TAG_ORDER.search(inside) or _TAG_ACTION.search(inside) and _TAG_OBJECT.search(inside)
-        if _PLACEHOLDER.fullmatch(inside) or (_HTML_PARAGRAPH.match(inside) and not ordered):
+        # (The limit on excused blocks also keeps a text full of them from taking seconds to check.)
+        if len(markup_ends) < 100 and (_PLACEHOLDER.fullmatch(inside) or (_HTML_PARAGRAPH.match(inside) and not ordered)):
             markup_ends.add(m.end() + closing.start())
             continue
         return m
