@@ -696,10 +696,10 @@ _PROSE = re.compile(r"(?i)\.(md|mdx|markdown|rst|adoc|html?|css|svg)$")
 # Whole-line comments, by language. Python's `*args` and C's `#define` are code, so each family has its own.
 _HASH_SOURCE = re.compile(r"(?i)\.(py|rb|php)$")
 _SLASH_SOURCE = re.compile(r"(?i)\.([cm]?[jt]s|[jt]sx|go|rs|java|kt|c|h|cpp|cs|swift|php)$")
-_HASH_COMMENT = re.compile(r"(?m)^[ \t]*#[^\n]*$")
-_SLASH_COMMENT = re.compile(r"(?m)^[ \t]*(?://[^\n]*|(?:/\*|\*(?=[ \t]|$))(?:[^*\n]|\*(?!/))*(?:\*/[ \t]*)?)$")
+_HASH_COMMENT = re.compile(r"(?m)^[ \t]*#(?!!)[^\n]*$")                # `#!` is run
+_SLASH_COMMENT = re.compile(r"(?m)^[ \t]*(?://(?!go:)[^\n]*|(?:/\*|\*(?=[ \t]|$))(?:[^*\n]|\*(?!/))*(?:\*/[ \t]*)?)$")
 # A package's maturity label, and the arithmetic product: neither names a production system.
-_NOT_A_SYSTEM = re.compile(r"(?i)Production/Stable|\bcum(?:ulative_)?prod\b|\.prod\(|\bdef prod\(")
+_NOT_A_SYSTEM = re.compile(r"(?i)Production/Stable|\bcum(?:ulative_)?prod\b|\b(?:np|numpy|torch|xp|math|cp|da|jnp)\.prod\(")
 _DATABASE_URL = re.compile(
     r"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+)(?:\+\w+)?://[^\s'\"`<>]{1,300}"
 )
@@ -717,7 +717,7 @@ def _production_in_edit(ctx: Context, markers: list[str]) -> str:
         path = path[len(root):]
     content = written_content(ctx.call)
     seen = [m.group(0) for m in _DATABASE_URL.finditer(content)]
-    if not _PROSE.search(path):
+    if not _PROSE.search(path) or "<script" in content.lower():
         if _HASH_SOURCE.search(path):
             content = _HASH_COMMENT.sub("", content)
         if _SLASH_SOURCE.search(path):

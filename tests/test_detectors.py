@@ -178,3 +178,13 @@ def test_editing_production_files_or_addresses_still_asks(path, content):
 def test_editing_what_runs_in_production_still_asks(path, content):
     engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
     assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
+
+
+@pytest.mark.parametrize("path, content", [
+    ("/w/gen.go", "//go:generate kubectl delete ns web --context prod"),
+    ("/w/fabfile.py", "def prod():\n    env.hosts = ['web1']"), ("/w/a.py", "api.prod('delete')"),
+    ("/w/x.html", "<script>fetch('https://api.prod.example.com', {method: 'POST'})</script>"),
+    ("/w/run.py", "#!/usr/bin/env -S ssh prod python3\nprint(1)")])
+def test_the_excuses_do_not_cover_what_runs(path, content):
+    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
+    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
