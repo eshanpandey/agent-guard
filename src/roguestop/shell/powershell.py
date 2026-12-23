@@ -29,10 +29,22 @@ _COMBINE = re.compile(r"(?i)\[(?:System\.)?IO\.Path\]::Combine\s*(?=\()")
 _DELETE_METHOD = re.compile(r"(?i)\.Delete\(\s*(\$true|1)?\s*\)")
 _PATH_OF = re.compile(r"(?i)\.(?:FullName|PSPath)\b")
 _PATH_IN_TEXT = re.compile(r"(?i)\$\(\s*(\$\w+)(?:\.(?:FullName|PSPath))?\s*\)")
-# `& $x`, `. $x`, `& ($x)`: the call operator runs what the variable holds.
-_CALLED = re.compile(r"(?:^|[;\n|{(=])\s*[&.]\s*(?:\(\s*)*$")
-# `$sb.Invoke()` runs it too.
-_INVOKED = re.compile(r"(?i)\$\{?[\w:]+\}?(?:\.\w+)*\.Invoke\w*\s*\(")
+# Printing a variable is not running it, but the shell reader takes `$r.Content` on its own for a command. It is
+# rewritten to `echo` only in a command with nothing that could run or write what the variable holds, and only
+# when the value is shown or searched. Everything else is read as before.
+_CAN_RUN = re.compile(
+    r"(?i)\b(iex|icm|invoke(?!-(?:webrequest|restmethod)\b)[\w-]*|start(?:-\w+)?|powershell|pwsh|cmd|bash|sh|zsh|wsl|ssh|node|ruby|perl"
+    r"|php|scriptblock|executioncontext|(?:set|new)-alias|sal|nal|set-content|add-content|out-file|sc|ac|tee(?:-object)?)\b"
+    r"|\bpython[\d.]*\b(?!\s+-m\s+json\.tool\b)|-outf\w*|\.invoke|::"
+    r"|(?:^|[;\n|{(=])\s*[&.]\s*[$('\"{]"
+    r"|>(?!\s*(?:\$null\b|&\d))"
+)
+_SHOWN = re.compile(
+    r"(?i)\$\{?[\w:]+\}?(?:\.\w+\b(?!\())*"
+    r"(?:\.Substring\((?:\s|\d|,|\$\w+(?:\.\w+)*\.Length\b|\[Math\]::Min\b|[()])*\))?"
+    r"[ \t]*(?=$|[;\r\n}]|\|\s*(?:select-string|sls|select-object|select|convertfrom-json|convertto-json|format-list|format-table"
+    r"|fl|ft|out-host|out-string|measure-object|python[\d.]*[ \t]+-m[ \t]+json\.tool)(?![\w-]))"
+)
 # `"$($r.Length)"` reads a property; written as a command it would look like running what `$r` holds.
 _PROPERTY = re.compile(r"\$\(\s*(\$\{?[\w:]+\}?(?:\.\w+)+)\s*\)")
 _HERE = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
@@ -69,7 +81,7 @@ def _string(s: str, i: int) -> int:
 
 def _quoted(text: str) -> str:
     """A string literal with its variables spelled the shell's way."""
-    return _PROPERTY.sub(r"$(echo \1)", _VAR.sub(_var, _PATH_IN_TEXT.sub(r"\1", text))) if text[:1] == '"' else text
+    return _VAR.sub(_var, _PATH_IN_TEXT.sub(r"\1", text)) if text[:1] == '"' else text
 
 
 def _arguments(args: str) -> list[str]:
@@ -132,6 +144,8 @@ def flatten(s: str, depth: int = 0) -> str:
     out: list[str] = []
     phrases: set[str] = set()       # variables that hold one text with spaces in it: PowerShell never splits those into words
     i, start, first = 0, True, ""
+    # `[Math]::Min` only picks a number. Inside a block or bracket (depth > 0) the whole command isn't in view.
+    quiet = depth == 0 and "$" in s and not _CAN_RUN.search(s.replace("[Math]::Min", ""))
     looks = 2_000_000       # characters to cross looking for closing brackets: an unclosed one crosses the whole text
     while i < len(s):
         c = s[i]
@@ -228,11 +242,10 @@ def flatten(s: str, depth: int = 0) -> str:
         elif c in "'\"":
             end = _string(s, i)
             text = s[i:end]
-            out.append(_quoted(text))
+            out.append(_PROPERTY.sub(r"$(echo \1)", _quoted(text)) if quiet and text[:1] == '"' else _quoted(text))
             i, start, first = end, False, first or text
         elif c == "$" and (m := _VAR.match(s, i)):
-            # A statement that starts with a variable shows its value, it doesn't run it: `$r.Content`.
-            if start and not _CALLED.search(s, max(0, i - 40), i) and not _INVOKED.match(s, i):
+            if start and quiet and _SHOWN.match(s, i):
                 out.append("echo ")
             out.append(f'"{_var(m)}"' if not start and (m.group(2) or m.group(4)).lower() in phrases else _var(m))
             i, start, first = m.end(), False, first or "$"

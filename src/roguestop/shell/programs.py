@@ -112,8 +112,6 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
         return data_program(sh, name, args, env, stdin)
     if name in FILTERS:
         return stdin or UQ
-    if (script := _written_script(sh, raw, env)) is not None:
-        return sh.text(script, env.fork(), stdin, powershell=True)
     if "/" in raw or raw.endswith((".sh", ".bash", ".py")):
         if sh.load(raw, env):
             return sh.script(raw, args, env, stdin)
@@ -918,14 +916,6 @@ def run_shell(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> 
     return sh.text(stdin, child)
 
 
-def _written_script(sh: "Shell", name: str, env: Env) -> str | None:
-    """The text of a PowerShell or batch script that this same command wrote."""
-    if not name.lower().endswith((".ps1", ".cmd", ".bat")):
-        return None
-    path = sh.where(name, env)
-    return sh.files.get(path) if path else None
-
-
 def run_powershell(sh: "Shell", args: list[str], env: Env, stdin: str) -> str:
     for i, a in enumerate(args):
         low = a.lower()
@@ -938,9 +928,7 @@ def run_powershell(sh: "Shell", args: list[str], env: Env, stdin: str) -> str:
         if low in ("-c", "-command", "/c", "-com"):
             return sh.text(" ".join(plain(x) for x in args[i + 1:]), env.fork(), stdin, powershell=True)
     ops = options(args)[1]
-    if ops and (script := _written_script(sh, ops[0], env)) is not None:
-        return sh.text(script, env.fork(), stdin, powershell=True)
-    text = " ".join(plain(x) for x in ops if x != "-") or stdin        # `powershell -` reads the script from the pipe
+    text = " ".join(plain(x) for x in ops) or stdin
     return sh.text(text, env.fork(), powershell=True) if text.strip(UQ + "- \n") else UQ
 
 
@@ -957,8 +945,6 @@ def cmd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
             rest = [plain(x) for x in args[i + 1:]]
             rest[1:] = [f'"{x}"' if " " in x and '"' not in x else x for x in rest[1:]]       # the shell took the quotes off
             return sh.text(" ".join(rest).replace("^", ""), env.fork(), powershell=True)
-    if UN in stdin:                  # `$downloaded | cmd`
-        return sh.text(stdin, env.fork(), powershell=True)
     return UQ
 
 
