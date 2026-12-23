@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from typing import Callable, Iterator
 
 from .models import Decision, Finding, Severity, Verdict
-from .policy import unattended_env
 
 SECONDS = 6.0       # leaves room to start Python, which takes a second or more on a slow Windows machine
 MESSAGE = "Took too long to check this call, so it has not been checked"
@@ -28,12 +27,8 @@ def seconds() -> float:
     return set_to if 0 < set_to < 600 else SECONDS
 
 
-def unchecked(unattended: bool = False) -> Verdict:
-    """A question, or a refusal when the policy says nobody is there to answer one."""
-    verdict = Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
-    if unattended or unattended_env():
-        verdict.decision, verdict.unattended, verdict.unanswered = Decision.BLOCK, True, True
-    return verdict
+def unchecked() -> Verdict:
+    return Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
 
 
 @contextmanager
@@ -57,9 +52,7 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
     else:       # Windows
-        # Only one of the two may answer. Whoever takes this first does: once the timer has it, the block
-        # that finishes late waits here until the process ends, so it can't cut that answer off or add to it.
-        answering = threading.Lock()
+        answering = threading.Lock()        # one of the two answers, never both
 
         def late() -> None:
             if answering.acquire(blocking=False):
@@ -71,5 +64,7 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
         try:
             yield
         finally:
-            timer.cancel()
-            answering.acquire()
+            if answering.acquire(blocking=False):
+                timer.cancel()
+            else:
+                timer.join()        # it is answering, and ends the process

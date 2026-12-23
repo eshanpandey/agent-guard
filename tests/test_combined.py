@@ -102,7 +102,7 @@ def test_a_check_that_runs_out_of_time_respects_unattended(monkeypatch, tmp_path
 def test_without_signals_a_late_finish_waits_for_the_timers_answer():
     """Windows: the block ends while the timer is still answering. It must not go on to answer too."""
     code = ("import signal, sys, time\n"
-            "del signal.setitimer\n"
+            "vars(signal).pop('setitimer', None)       # Windows has none to begin with\n"
             "from roguestop.watchdog import deadline\n"
             "def give_up():\n"
             "    time.sleep(0.5); print('timer', flush=True); return 0\n"

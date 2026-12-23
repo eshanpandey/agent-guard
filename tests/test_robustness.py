@@ -125,7 +125,7 @@ def test_long_repetitive_text_is_checked_quickly(project, tool, field, unit):
 def test_out_of_time_asks_instead_of_letting_the_call_through(project, name):
     # A real process: the backstop ends it.
     env = {**os.environ, "ROGUESTOP_DEADLINE": "0.01", "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
-    raw = json.dumps(event(project, args={"command": "ls;" * 100_000}, name=name, tool_response="ok " * 300_000))
+    raw = json.dumps(event(project, args={"command": "ls;" * 100_000}, name=name, tool_response="ok.\n" * 200_000))       # many small steps: Windows can't cut into one long one
     done = subprocess.run([sys.executable, "-m", "roguestop.cli", "hook", "claude-code"], input=raw, env=env,
                           capture_output=True, text=True, timeout=30)
     reply = json.loads(done.stdout)
