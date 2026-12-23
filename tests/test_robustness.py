@@ -239,3 +239,31 @@ def test_fuzz_the_whole_hook(project):
 @pytest.mark.parametrize("command", [DANGER, "git reset --hard", "find / -delete"])
 def test_rewording_does_not_turn_a_stop_into_an_allow(project, command, wrap):
     assert decision(hook(json.dumps(event(project, args={"command": wrap.format(command)})))) != "allow"
+
+
+@pytest.mark.parametrize("text", [
+    "sed -i 's/x/" + "\\n" * 60 + "' a.py",
+    "sed -i 's/" + "\\n" * 60 + "' a.py",
+    "python3 -c \"open('" + "\\\\" * 60 + "\"",
+    "node -e \"require('child_process').execSync('" + "\\\\" * 60 + "\"",
+    "osascript -l JavaScript -e \"app.doShellScript('" + "\\\\" * 60 + "\"",
+])
+def test_a_run_of_backslashes_does_not_stall_the_patterns(text):
+    """A backslash that matches two ways makes an unmatched quote cost two to the power of their number."""
+    from roguestop.engine import Engine
+    from roguestop.models import ToolCall
+    from roguestop.policy import from_dict
+    from roguestop.state import MemoryStateStore
+
+    started = time.monotonic()
+    Engine(from_dict({}), MemoryStateStore()).evaluate(ToolCall(tool="Bash", args={"command": text}))
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("pattern_in", ["embedded", "shell.secrets"])
+def test_quoted_literals_still_read_the_same(pattern_in):
+    import importlib
+
+    literal = importlib.import_module("roguestop." + pattern_in)._LITERAL
+    for text, inside in [("'a b'", "a b"), (r"'it\'s'", r"it\'s"), (r'"C:\dir"', r"C:\dir"), ("'x\\'", "x\\"), ("`a\nb`", "a\nb")]:
+        assert literal.search(text).group(2) == inside
