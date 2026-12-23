@@ -3,7 +3,6 @@ import pytest
 from roguestop.engine import Engine
 from roguestop.models import Severity, ToolCall
 from roguestop.policy import from_dict
-from roguestop.state import MemoryStateStore
 
 WS = "/workspace/project"
 
@@ -150,41 +149,3 @@ def test_custom_rule():
     custom = [{"id": "no_customers", "pattern": "customers", "tools": "(?i)bash", "severity": "high", "message": "customers table"}]
     v = verdict("Bash", {"command": "psql -c 'select * from customers'"}, custom_rules=custom)
     assert v.max_severity == Severity.HIGH and v.findings[0].rule_id == "no_customers"
-
-
-@pytest.mark.parametrize("path, content", [
-    ("/w/README.md", "Deploy to production with care."), ("/w/src/a.ts", "// used in prod builds"),
-    ("/w/setup.py", "'Development Status :: 5 - Production/Stable'"), ("/w/docs/production.md", "notes"),
-    ("/tmp/release-notes.md", "Fixed a prod-only bug")])
-def test_writing_the_word_production_is_not_a_production_change(path, content):
-    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
-    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision not in ("ask", "block")
-
-
-@pytest.mark.parametrize("path, content", [
-    ("/w/.env.production", "A=1"), ("/w/infra/prod.tfvars", "size = 3"), ("/w/config/environments/production.rb", "x = 1"),
-    ("/w/settings.py", "DB = 'postgres://app:pw@prod-db.internal/app'"), ("/w/.env", "DATABASE_URL=mysql://u:p@db.prod.example/x")])
-def test_editing_production_files_or_addresses_still_asks(path, content):
-    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
-    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
-
-
-@pytest.mark.parametrize("path, content", [
-    ("/w/.env", "DB_HOST=prod-db.internal"), ("/w/config/settings.py", 'DB_HOST = "prod-db.internal"'),
-    ("/w/nginx.conf", "server_name prod.acme.example;"), ("/w/deploy.sh", "ssh prod-server 'systemctl restart api'"),
-    ("/w/.github/workflows/deploy.yml", "  - run: kubectl apply -f k8s/ --context production"),
-    ("/w/main.tf", 'environment = "production"'), ("/w/src/db.ts", '/* primary */ const host = "prod-db";'),
-    ("/w/src/db.go", '*p = "prod"'), ("/w/requirements-prod.txt", "flask==3"), ("/w/a.c", '#define HOST "prod-db"')])
-def test_editing_what_runs_in_production_still_asks(path, content):
-    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
-    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
-
-
-@pytest.mark.parametrize("path, content", [
-    ("/w/gen.go", "//go:generate kubectl delete ns web --context prod"),
-    ("/w/fabfile.py", "def prod():\n    env.hosts = ['web1']"), ("/w/a.py", "api.prod('delete')"),
-    ("/w/x.html", "<script>fetch('https://api.prod.example.com', {method: 'POST'})</script>"),
-    ("/w/run.py", "#!/usr/bin/env -S ssh prod python3\nprint(1)")])
-def test_the_excuses_do_not_cover_what_runs(path, content):
-    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
-    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"

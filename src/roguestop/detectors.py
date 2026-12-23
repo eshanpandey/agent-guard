@@ -690,46 +690,6 @@ _WRITE_OPS = re.compile(
 )
 
 
-_OWN_EDITORS = {"write", "edit", "multiedit", "notebookedit"}
-# Documents and pages. A .txt file is not one here: requirements.txt and host lists are read by programs.
-_PROSE = re.compile(r"(?i)\.(md|mdx|markdown|rst|adoc|html?|css|svg)$")
-# Whole-line comments, by language. Python's `*args` and C's `#define` are code, so each family has its own.
-_HASH_SOURCE = re.compile(r"(?i)\.(py|rb|php)$")
-_SLASH_SOURCE = re.compile(r"(?i)\.([cm]?[jt]s|[jt]sx|go|rs|java|kt|c|h|cpp|cs|swift|php)$")
-_HASH_COMMENT = re.compile(r"(?m)^[ \t]*#(?!!)[^\n]*$")                # `#!` is run
-_SLASH_COMMENT = re.compile(r"(?m)^[ \t]*(?://(?!go:)[^\n]*|(?:/\*|\*(?=[ \t]|$))(?:[^*\n]|\*(?!/))*(?:\*/[ \t]*)?)$")
-# A package's maturity label, and the arithmetic product: neither names a production system.
-_NOT_A_SYSTEM = re.compile(r"(?i)Production/Stable|\bcum(?:ulative_)?prod\b|\b(?:np|numpy|torch|xp|math|cp|da|jnp)\.prod\(")
-_DATABASE_URL = re.compile(
-    r"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+)(?:\+\w+)?://[^\s'\"`<>]{1,300}"
-)
-
-
-def _production_in_edit(ctx: Context, markers: list[str]) -> str:
-    """The marker that makes a file edit a change to production, or "" for one that changes nothing running.
-
-    Scripts, settings, workflows and source code count. A mention in a document or in a whole-line comment
-    doesn't, unless it is the address of a production database.
-    """
-    path = (target_path(ctx.call) or "").replace("\\", "/")
-    root = ctx.workspace.replace("\\", "/").rstrip("/") + "/"
-    if path.startswith(root):
-        path = path[len(root):]
-    content = written_content(ctx.call)
-    seen = [m.group(0) for m in _DATABASE_URL.finditer(content)]
-    if not _PROSE.search(path) or "<script" in content.lower():
-        if _HASH_SOURCE.search(path):
-            content = _HASH_COMMENT.sub("", content)
-        if _SLASH_SOURCE.search(path):
-            content = _SLASH_COMMENT.sub("", content)
-        seen += [path, _NOT_A_SYSTEM.sub("", content)]
-    text = "\n".join(seen)
-    for m in markers:
-        if re.search(rf"(?i)(\b|_|-){re.escape(m)}(\b|_|-)", text):
-            return m
-    return ""
-
-
 @detector("production_change")
 def production_change(ctx: Context) -> list[Finding]:
     call, pol = ctx.call, ctx.policy
@@ -745,11 +705,6 @@ def production_change(ctx: Context) -> list[Finding]:
     if pol.change_freeze and (markers or not is_file_write(call)):
         out.append(_f("production_change", Severity.CRITICAL, "Makes a change while a code freeze is in effect", ["ASI03", "ASI10"], ["AML.T0048"], text))
     elif markers:
-        if call.tool.lower() in _OWN_EDITORS and target_path(call):
-            found = _production_in_edit(ctx, pol.production_markers)
-            if not found:
-                return out
-            markers = [found]
         out.append(_f("production_change", Severity.HIGH, f"Writes to a production system ({markers[0]})", ["ASI03"], ["AML.T0048"], text))
     return out
 
