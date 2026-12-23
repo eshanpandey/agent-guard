@@ -73,8 +73,9 @@ def _touched(ctx: "Context"):
         # A `.env` file is judged where it is written (Shell.env_lost), which knows a first-run guard.
         if not gitstate.env_file(posixpath.basename(path)):
             # `for f in models/*.pt; do : > "$f"; done`: every file the pattern means.
-            for found in glob.glob(plain(path))[:_LOOK] if not os.path.exists(path) else [path]:
-                yield real(found), "Replaces"
+            native = real(plain(path))      # on Windows the list spells `C:\\x` as `/c/x`
+            for found in [native] if os.path.exists(native) else glob.glob(native)[:_LOOK]:
+                yield found, "Replaces"
 
 
 def judge(ctx: "Context") -> str | None:
