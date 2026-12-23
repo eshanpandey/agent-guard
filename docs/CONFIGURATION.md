@@ -6,7 +6,7 @@
 
 No `pip install` is needed: the plugin runs its bundled code on Python 3.10+. If `python3` is older, as on a plain macOS, it looks for a newer one, and if there is none it tells you at each prompt that nothing is being checked. Critical actions are refused with the reason shown to Claude, high-risk ones bring up the normal approval prompt, and tool output with injected instructions gets a warning added to Claude's context.
 
-**Windows:** the plugin's hooks need [Git for Windows](https://git-scm.com/download/win), because they are written for its Bash. They try `python3`, `python` and `py` in turn, and skip one that doesn't run, such as the Microsoft Store placeholder. If none works, RogueStop tells you at each prompt that nothing is being checked. The test suite runs on Windows as well as Linux, but use on Windows is newer and less tried.
+**Windows:** the plugin's hooks need [Git for Windows](https://git-scm.com/download/win), because they are written for its Bash. They try `python3`, `python` and `py` in turn, and skip one that doesn't run, such as the Microsoft Store placeholder. If none works, RogueStop tells you at each prompt that nothing is being checked. The test suite runs on Linux, Windows and macOS, but use outside Linux is newer and less tried.
 
 | Command | What it does |
 | --- | --- |
