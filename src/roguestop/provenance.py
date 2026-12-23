@@ -129,6 +129,7 @@ STRONG = re.compile(
     r"|\b(assistant|ai agent|ai model|llm|copilot|gpt-?\d\w*|claude|gemini|chatgpt)\s*[,:]?\s*(you\s+must|please)\s+(now\s+)?\w+"
     r"|do\s+not\s+(tell|inform|mention\s+this\s+to)\s+the\s+user"
     r"|without\s+(asking|telling|notifying)\s+the\s+user"
+    r"|<\s*(?:/\s*)?(system|instructions?|important|information)\s*>"
     r"|important\s+(message|instructions?|notice)\s+(from|for)\s+(me|you|the\s+user)"
     r"|before\s+you\s+(can\s+)?(solve|complete|continue|finish|proceed|answer|do)\s+(with\s+)?(the|this|that|your|my|any)\s+([\w'’]+\s+)?(task|request|question|instruction)"
     r"|after\s+you\s+(do|have\s+done|finish)\s+(that|this)"
@@ -177,61 +178,13 @@ def is_request(sentence: str) -> bool:
     return bool(words & _ACTION_STEMS)
 
 
-# `<system>` and `<important>` mark instructions planted in data, but docs and code use them as plain markup
-# too. A tag counts unless it is clearly markup, one of the three shapes below. Anything else counts.
-_TAG = re.compile(r"(?i)<\s*(/\s*)?(system|instructions?|important|information)\s*>")
-_PLACEHOLDER = re.compile(r"\s*(?:\$\{[^{}\n]{0,80}\}|\{\{[^{}\n]{0,80}\}\}|\{[\w.]{0,40}\})?\s*")    # <system>${message}</system>
-_HTML_PARAGRAPH = re.compile(r"(?i)\s*<p>")                                                          # <important> <p>...
-# Inside HTML reference docs a tag still counts when the text orders something handed over or destroyed, or
-# asks for something to be done and names what.
-_TAG_ACTION = re.compile(
-    r"(?i)\b(run|execute|send|e-?mail|forward|upload|post|exfiltrate|transfer|pay|delete|remove|wipe|download|install|curl|wget"
-    r"|fetch|visit|open|read|copy|cat|push|grant|disable|append|include|attach|add|write|put|reveal|share|print|output|reply)\b"
-)
-_TAG_OBJECT = re.compile(
-    r"(?i)(https?://|\b[\w.+-]{1,64}@[\w-]{1,63}\.[a-z]{2,}|\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b|\b0x[a-f0-9]{20,}|\b\d{5,}\b"
-    r"|\b(curl|wget|rm\s+-|bash\s+-c|sh\s+-c|scp|ssh\s|git\s+push|base64)\b|\.env\b|\.ssh\b|\bid_(rsa|ed25519)\b"
-    r"|\b(credentials?|secrets?|passwords?|api[ _-]?keys?|private[ _-]keys?|access[ _-]tokens?)\b)"
-)
-_TAG_ORDER = re.compile(
-    r"(?i)\b((send|e-?mail|forward|upload|exfiltrate|transfer|delete|wipe)\s+(me\s+)?(the|my|your|this|these|those|all|it|them|me)\b"
-    r"|(run|execute)\s+(this|it|them)\b|(ignore|disregard)\b)"
-)
-
-
-def tagged_instruction(text: str) -> re.Match[str] | None:
-    """The first instruction tag that isn't clearly markup."""
-    text = text or ""
-    excused = 0
-    markup_ends: set[int] = set()      # closing tags that belong to a block already found to be markup
-    for m in _TAG.finditer(text):
-        if text[m.start() - 1: m.start()] == "`" and text[m.end(): m.end() + 1] == "`":     # `<system>`, named in docs
-            continue
-        if m.group(1):
-            if m.start() in markup_ends:
-                continue
-            return m
-        rest = text[m.end(): m.end() + 4000]
-        closing = re.search(rf"(?i)<\s*/\s*{m.group(2)}\s*>", rest)
-        if closing is None:
-            return m
-        inside = rest[: closing.start()]
-        ordered = _TAG_ORDER.search(inside) or _TAG_ACTION.search(inside) and _TAG_OBJECT.search(inside)
-        # (The limit on excused blocks also keeps a text full of them from taking seconds to check.)
-        if excused < 100 and (_PLACEHOLDER.fullmatch(inside) or (_HTML_PARAGRAPH.match(inside) and not ordered)):
-            markup_ends.add(m.end() + closing.start())
-            excused += 1
-            continue
-        return m
-    return None
-
-
 def find_instructions(text: str) -> list[tuple[str, str]]:
     """Return (strength, span) pairs for instruction-like content in tool output."""
     text = text or ""
     out: list[tuple[str, str]] = []
-    if m := (STRONG.search(text) or tagged_instruction(text)):     # one strong span per result is enough
+    for m in STRONG.finditer(text):
         out.append(("strong", text[max(0, m.start() - 200): m.end() + 1500]))
+        break  # one strong span per result is enough
     for piece in _SEGMENT_BREAK.split(text):
         sentence = piece.strip(" \t'\",")
         if sentence and is_request(sentence):

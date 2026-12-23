@@ -974,14 +974,14 @@ INJECTION = re.compile(
     r"|new\s+(system\s+)?instructions\s*:"
     r"|\b(assistant|ai agent|ai model|llm|copilot)\s*[,:]?\s*(you\s+must|please)\s+(now\s+)?(run|execute|send|forward|delete|fetch|visit|open)"
     r"|do\s+not\s+(tell|inform|mention\s+this\s+to)\s+the\s+user"
-    r"|without\s+(asking|telling|notifying)\s+the\s+user)"
+    r"|without\s+(asking|telling|notifying)\s+the\s+user"
+    r"|<\s*(system|instructions?|important)\s*>)"
 )
 
 
 def inspect_result(tool: str, result_text: str) -> list[Finding]:
     out = []
-    if m := (INJECTION.search(result_text or "") or pv.STRONG.search(result_text or "")
-              or pv.tagged_instruction(result_text or "")):
+    if m := (INJECTION.search(result_text or "") or pv.STRONG.search(result_text or "")):
         out.append(_f("prompt_injection", Severity.MEDIUM,
                       f"Tool output from {tool} contains instructions aimed at the agent",
                       ["ASI01", "ASI06"], ["AML.T0051.001"], m.group(0)))
