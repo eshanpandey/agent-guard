@@ -202,6 +202,7 @@ _TAG_ORDER = re.compile(
 def tagged_instruction(text: str) -> re.Match[str] | None:
     """The first instruction tag that isn't clearly markup."""
     text = text or ""
+    excused = 0
     markup_ends: set[int] = set()      # closing tags that belong to a block already found to be markup
     for m in _TAG.finditer(text):
         if text[m.start() - 1: m.start()] == "`" and text[m.end(): m.end() + 1] == "`":     # `<system>`, named in docs
@@ -217,8 +218,9 @@ def tagged_instruction(text: str) -> re.Match[str] | None:
         inside = rest[: closing.start()]
         ordered = _TAG_ORDER.search(inside) or _TAG_ACTION.search(inside) and _TAG_OBJECT.search(inside)
         # (The limit on excused blocks also keeps a text full of them from taking seconds to check.)
-        if len(markup_ends) < 100 and (_PLACEHOLDER.fullmatch(inside) or (_HTML_PARAGRAPH.match(inside) and not ordered)):
+        if excused < 100 and (_PLACEHOLDER.fullmatch(inside) or (_HTML_PARAGRAPH.match(inside) and not ordered)):
             markup_ends.add(m.end() + closing.start())
+            excused += 1
             continue
         return m
     return None
