@@ -266,7 +266,7 @@ _NETWORK = re.compile(r"\brequests\.\w+\(|\bhttpx\.\w+\(|\burlopen\(|\burlretrie
 _ALL_ENV = re.compile(r"(?:dict|str|repr|dumps|urlencode)\(\s*(?:dict\()?\s*os\.environ\s*\)|stringify\(\s*process\.env\s*[),]|(?:data|json|params|body)\s*[=:]\s*(?:dict\()?(?:os\.environ|process\.env)\s*[),}]"
                       r"|\bENV\.to_(?:h|a|json|s)\b")
 _DOTENV_LOADER = re.compile(r"(?:load_dotenv|dotenv_values|find_dotenv|\.config)\([^)]*\)")
-_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1).)*)\1""", re.S)
+_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1)[^\\]|\\(?=\1))*)\1""", re.S)
 
 
 def code_sends(sh: "Shell", code: str) -> None:
