@@ -105,7 +105,8 @@ class Shell:
         self.from_disk = False              # following a script that was already there
         self.own: frozenset[tuple[str, str]] = frozenset()     # files holding only the agent's changes (overwrite.py)
         self.written: dict[str, str] = {}   # path -> digest of what the agent left there
-        self.tested: set[str] = set()       # files a `[ -f x ]` or `test -e x` asked about
+        self.tested: tuple[str, bool] | None = None     # the file the last `[ -f x ]` asked about, and was it `! -f`
+        self.absent: frozenset[str] = frozenset()       # files that do not exist whenever this part runs
         self.git_answers: dict[tuple, list | None] = {}
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
@@ -192,16 +193,22 @@ class Shell:
     def seq(self, seq: Seq, env: Env, stdin: str) -> str:
         out: list[str] = []
         before = ""
-        outer = env.maybe
+        outer, known = env.maybe, self.absent
+        missing = ""        # the file that the pipeline about to run only runs without
         for pipe, op in seq.items:
+            self.absent = known | {missing} if missing else known
             env.maybe = outer or before in ("||", "&&")
             old_cwds = list(env.cwds)
+            self.tested = None
             result = self.pipeline(pipe, env, stdin)
+            test = self.guard(pipe)
+            # `a || [ -f x ] || b` and `a && [ -f x ] || b` can reach b another way.
+            missing = test[0] if test and op == test[1] and before != "||" and (op == "&&" or before != "&&") else ""
             if env.cwds != old_cwds and op not in ("&&",) and env.vars.get("-e") is None:
                 env.cwds = (env.cwds + [c for c in old_cwds if c not in env.cwds])[:4]     # the cd may have failed
             out.append(result)
             before = op
-        env.maybe = outer
+        env.maybe, self.absent = outer, known
         return "".join(out)[:MAX_TEXT]
 
     def pipeline(self, pipe: Pipeline, env: Env, stdin: str) -> str:
@@ -228,9 +235,15 @@ class Shell:
             for w in node.words:
                 self.expand(w, env)
             was, env.maybe = env.maybe, True
-            for block in node.blocks:
+            known, missing = self.absent, ""
+            for i, block in enumerate(node.blocks):
+                # `if [ ! -f x ]; then ...`: the body, not an `elif` or `else`, runs only without x.
+                self.absent = known | {missing} if i == 1 and missing else known
+                self.tested = None
                 out += self.seq(block, env, stdin)
-            env.maybe = was
+                if i == 0 and node.kind == "if" and len(block.items) == 1 and (test := self.guard(block.items[0][0])):
+                    missing = test[0] if test[1] == "&&" else ""
+            env.maybe, self.absent = was, known
         elif node.kind == "for":
             items = [f for w in node.words for f in self.expand(w, env)]
             for item in items[:40] if items else [US]:
@@ -239,10 +252,23 @@ class Shell:
                 for block in node.blocks:
                     out += self.seq(block, env, stdin)
         elif node.kind == "test":
-            for w in node.words:
-                self.expand(w, env)
+            self.existence_test([f for w in node.words for f in self.expand(w, env)], env)
         self.save(outs, out, env)
         return out
+
+    def existence_test(self, words: list[str], env: Env) -> None:
+        """Note a test that asks only whether one file exists, and which way round."""
+        negated = bool(words) and plain(words[0]) == "!"
+        words = words[1:] if negated else words
+        if len(words) == 2 and words[0] in ("-f", "-e", "-s") and (path := self.where(words[1], env)):
+            self.tested = (path, negated)
+
+    def guard(self, pipe: Pipeline) -> tuple[str, str] | None:
+        """For a pipeline that was such a test: (the file, the operator that runs what follows only if it is missing)."""
+        if self.tested is None or len(pipe.commands) != 1:
+            return None
+        path, negated = self.tested
+        return path, "&&" if negated != pipe.negated else "||"
 
     def fork_bomb(self, node: Compound) -> None:
         stack = [node.blocks[0]]
@@ -295,7 +321,7 @@ class Shell:
                 if not gitstate.env_file(posixpath.basename(name)):
                     continue
                 # `[ -f .env ] || cp .env.example .env`: the usual first run, which copies only if there is none.
-                if env.maybe and name in self.tested and len(sources) == 1 and "example" in posixpath.basename(plain(sources[0])):
+                if name in self.absent and len(sources) == 1 and "example" in posixpath.basename(plain(sources[0])):
                     continue
                 if not self.paths.in_workspace(name) and (self.paths.temp(name) or not self.paths.in_home(name)):
                     continue
@@ -624,9 +650,7 @@ class Shell:
         """Look at one program and its final arguments. Returns what it would print, as far as that is known."""
         from .programs import run_program
         if fields and plain(fields[0]) in ("test", "["):
-            for flag, name in zip(fields[1:], fields[2:]):
-                if flag in ("-f", "-e", "-s") and (path := self.where(name, env)):
-                    self.tested.add(path)
+            self.existence_test(fields[1:-1] if plain(fields[0]) == "[" else fields[1:], env)
         self.tick()
         self.depth += 1
         if self.depth > 25:

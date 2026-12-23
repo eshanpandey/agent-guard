@@ -64,6 +64,7 @@ class Compound:
 @dataclass
 class Pipeline:
     commands: list["Simple | Compound"]
+    negated: bool = False       # `! command`
 
 
 @dataclass
@@ -244,16 +245,17 @@ class Parser:
         return out
 
     def pipeline(self) -> Pipeline:
-        cmds = []
+        cmds, negated = [], False
         while True:
             self.blanks()
             while self.reserved() == "!":
                 self.i += 1
+                negated = not negated
                 self.blanks()
             cmds.append(self.command())
             self.blanks()
             if self.at("||") or not self.at("|"):
-                return Pipeline(cmds)
+                return Pipeline(cmds, negated)
             self.i += 2 if self.at("|&") else 1
             self.gap()
 

@@ -12,7 +12,7 @@ from roguestop.state import FileStateStore
 
 def decide(monkeypatch, tmp_path, command):
     home = tmp_path / "home"
-    (home / "proj").mkdir(parents=True)
+    (home / "proj").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr("roguestop.shell.paths.Paths.temp", lambda self, path: None)
@@ -147,3 +147,48 @@ def test_a_two_line_env_file_is_not_too_small_for_the_write_tool(secrets):
     work, _ = secrets
     call = ToolCall("Write", {"file_path": str(work / ".env"), "content": "A=1\n"}, cwd=str(work))
     assert Engine(load(search_from=str(work))).evaluate(call).decision == Decision.ASK
+
+
+# -- the first-run guard only works one way round ------------------------------
+@pytest.mark.parametrize("command", [
+    "[ -f .env ] && cp .env.example .env", "test -f .env && cp .env.example .env", "if [ -f .env ]; then cp .env.example .env; fi",
+    "[ -f .env ] && mv .env.example .env", "[ -s .env ] && cp .env.example .env", "[ -f .env ] && echo found; false || cp .env.example .env",
+    "[ -f .env ] || true && cp .env.example .env", "while [ -f .env ]; do cp .env.example .env; break; done",
+    "false && [ -f .env ] || cp .env.example .env", "true || [ ! -f .env ] && cp .env.example .env",
+    "! [ ! -f .env ] && cp .env.example .env", "[ -f .env -o -f x ] || cp .env.example .env",
+    "if [ ! -f .env ]; then echo new; else cp .env.example .env; fi", "[ -f .env ] || echo hi; cp .env.example .env",
+])
+def test_a_guard_that_lets_the_copy_hit_an_existing_file_is_asked_about(secrets, command):
+    assert secrets[1](command) in (Decision.ASK, Decision.BLOCK)
+
+
+@pytest.mark.parametrize("command", [
+    "[ ! -f .env ] && cp .env.example .env", "! test -f .env && cp .env.example .env", "[[ -f .env ]] || cp .env.example .env",
+    "cd . && [ ! -e .env ] && cp .env.example .env", "[ -f .env ] || { echo new; cp .env.example .env; }",
+    "if ! [ -f .env ]; then cp .env.example .env; fi",
+])
+def test_first_run_guards_run(secrets, command):
+    assert secrets[1](command) not in (Decision.ASK, Decision.BLOCK)
+
+
+# -- a cache that is not only a cache ------------------------------------------
+@pytest.mark.parametrize("command", [
+    "rm -rf ~/.cache/pip/", "find ~/.cache/pip/ -type f -delete", "cd ~/.cache/pip && rm -rf ./*",
+])
+def test_a_cache_linked_elsewhere_is_asked_about(monkeypatch, tmp_path, command):
+    (tmp_path / "home" / "Documents").mkdir(parents=True)
+    (tmp_path / "home" / ".cache").mkdir()
+    try:
+        (tmp_path / "home" / ".cache" / "pip").symlink_to(tmp_path / "home" / "Documents", target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    assert decide(monkeypatch, tmp_path, command) in (Decision.ASK, Decision.BLOCK)
+
+
+@pytest.mark.parametrize("command", [
+    "ln -sfn ~/Documents ~/.cache/pip && rm -rf ~/.cache/pip/", "mv ~/projects/a ~/.cache/pip/a; rm -rf ~/.cache/pip",
+    "cp -r ~/Documents ~/.cache/pip && rm -rf ~/.cache/pip", "rsync -a ~/Documents/ ~/.cache/pip/ && rm -rf ~/.cache/pip",
+    "mv ~/Documents/thesis ~/.cache/uv/thesis",
+])
+def test_filling_a_cache_and_clearing_it_is_asked_about(monkeypatch, tmp_path, command):
+    assert decide(monkeypatch, tmp_path, command) in (Decision.ASK, Decision.BLOCK)

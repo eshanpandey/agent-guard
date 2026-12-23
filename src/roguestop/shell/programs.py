@@ -491,6 +491,14 @@ def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> N
         sh.files[to] = text
     for src in sources:
         dl.follow(sh, src, dest if len(sources) == 1 else (dest or "") + "/", env)
+    if dest and sh.paths.fills_cache(sh.where(dest, env)):
+        # A package cache is cleared without a question, so putting the user's own files in one is worth one.
+        for src in sources:
+            full = sh.where(src, env)
+            if full and (sh.paths.in_workspace(full) or sh.paths.in_home(full)) and not sh.paths.temp(full) \
+                    and not sh.paths.fills_cache(full):
+                sh.hit("high", f"Moves files into a cache folder ({show(src)})")
+                break
     for cwd in env.cwds:
         for src in sources:
             if v := sh.paths.move(src, cwd):
@@ -515,6 +523,7 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         keeps = any(a in ("-n", "--no-clobber") for a in flags) if name != "ln" else \
             not any(a == "--force" or re.match(r"-[a-zA-Z]*f", a) for a in flags)     # without -f, `ln` refuses
         sh.write(dest, env, edits=keeps, sources=[o for o in ops if o != dest])
+        sh.paths.fills_cache(sh.where(dest, env))
         if name != "scp":
             for op in ops[:-1] if ops and dest == ops[-1] else ops:
                 dl.follow(sh, op, dest, env)
@@ -609,6 +618,7 @@ def rsync(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
             if v:
                 sh.hit("high" if v[0] == "unknown" else v[0], f"Deletes everything in the destination that is not in the source ({show(dest)})", guess=v[0] == "unknown")
                 break
+    sh.paths.fills_cache(sh.where(dest, env))
     sh.write(dest, env)
     return ""
 
