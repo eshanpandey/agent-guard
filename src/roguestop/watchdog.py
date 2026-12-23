@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from typing import Callable, Iterator
 
 from .models import Decision, Finding, Severity, Verdict
+from .policy import unattended_env
 
 SECONDS = 6.0       # leaves room to start Python, which takes a second or more on a slow Windows machine
 MESSAGE = "Took too long to check this call, so it has not been checked"
@@ -27,8 +28,12 @@ def seconds() -> float:
     return set_to if 0 < set_to < 600 else SECONDS
 
 
-def unchecked() -> Verdict:
-    return Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
+def unchecked(unattended: bool = False) -> Verdict:
+    """A question, or a refusal when the policy says nobody is there to answer one."""
+    verdict = Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
+    if unattended or unattended_env():
+        verdict.decision, verdict.unattended, verdict.unanswered = Decision.BLOCK, True, True
+    return verdict
 
 
 @contextmanager
