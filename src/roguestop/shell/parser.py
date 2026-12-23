@@ -8,9 +8,9 @@ shell would refuse to run that command too.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
+from .. import lazyre as re
 from .marks import ACTIVE, TILDE, UQ, UU
 from .powershell import flatten
 

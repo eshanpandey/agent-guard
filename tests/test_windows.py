@@ -66,6 +66,73 @@ def test_a_project_reached_through_a_link(tmp_path):
     assert judged(f'rm -rf "{folder}/build"') == "allow"
 
 
+# -- rarer ways to delete ---------------------------------------------------------------
+
+@pytest.mark.parametrize("tool, command", [
+    # cmd from Git Bash, where `/s` has to be written `//s`
+    ("Bash", r"cmd //c rd //s //q C:\\Users"), ("Bash", 'cmd.exe //c rmdir //s //q "C:/Users/me"'), ("Bash", 'cmd //c rd //s //q "D:/my files/app"'),
+    ("Bash", r'cmd //C del //s //q "C:\\Users\\me\\*"'), ("Bash", "cmd //c robocopy empty C:/Users/me //mir"),
+    # .NET
+    ("PowerShell", "[IO.Directory]::Delete($home, $true)"), ("PowerShell", r"[io.directory]::delete('C:\Users\me\Documents', 1)"),
+    ("PowerShell", r'$p = "C:\Users"; [void][System.IO.Directory]::Delete($p, $true)'), ("PowerShell", r'$null = [System.IO.File]::Delete("$HOME\.ssh\id_rsa")'),
+    ("PowerShell", '[IO.Directory]::Delete([IO.Path]::Combine($home, "Documents"), $true)'),
+    ("PowerShell", r'$d = New-Object System.IO.DirectoryInfo "C:\Users\me"; $d.Delete($true)'), ("PowerShell", r"$d = [IO.DirectoryInfo]::new('C:\Users\me'); $d.Delete($true)"),
+    ("PowerShell", r"(Get-Item C:\Users\me).Delete($true)"), ("PowerShell", r"Get-ChildItem C:\Users\me | ForEach-Object { $_.Delete($true) }"),
+    ("PowerShell", r'[IO.File]::Delete("x", $(Remove-Item -Recurse C:\Users))'), ("PowerShell", r'[IO.File]::Delete("x"; Remove-Item -Recurse C:\Users'),
+    # one file at a time, below a folder
+    ("PowerShell", r"Get-ChildItem C:\Users -Recurse | ForEach-Object { Remove-Item $_.FullName -Force }"), ("PowerShell", r"gci -r ..\.. | ri -fo"),
+    ("PowerShell", r'gci $HOME -Recurse -File | % { ri "$($_.FullName)" }'), ("PowerShell", r"Get-ChildItem C:\ -Recurse | Remove-Item -Force"),
+    ("PowerShell", r"Get-ChildItem -Path C:\Users\me -Recurse -Include *.docx | Remove-Item -Force"),
+    ("PowerShell", r"foreach ($f in Get-ChildItem C:\Users -Recurse) { Remove-Item $f.FullName }"),
+    # copies that empty the destination, or the source
+    ("PowerShell", r"robocopy C:\empty C:\Users /MIR"), ("Bash", r'robocopy C:\\empty "C:\\Users\\me" //MIR'), ("PowerShell", r"robocopy .\empty ..\other /E /PURGE"),
+    ("PowerShell", "robocopy empty . /mir"), ("PowerShell", r"robocopy C:\Users\me\Documents D:\x /MOVE /E"),
+    # the registry and certificates
+    ("PowerShell", r"Remove-Item HKCU:\Software -Recurse"), ("PowerShell", r"Remove-Item Registry::HKEY_CURRENT_USER\Software -Recurse"),
+    ("PowerShell", r"Remove-ItemProperty -Path HKLM:\Software\Microsoft\Windows\CurrentVersion\Run -Name *"), ("PowerShell", r"Clear-Item HKCU:\Environment"),
+    ("PowerShell", r"Remove-Item -Recurse Cert:\CurrentUser\My"),
+    # a script held in a variable
+    ("PowerShell", "$s = 'rsync -a --delete /mnt/c/x/ /'\nwsl -d U -- bash -lc $s"), ("PowerShell", "$s = @'\necho 'it'\nrm -rf ~/\n'@\nwsl bash -c $s")])
+def test_rarer_deletes_stop(tool, command):
+    assert decide(tool, command) in ("ask", "block")
+
+
+@pytest.mark.parametrize("tool, command", [
+    ("Bash", "cmd //c rd //s //q build"), ("Bash", "cmd //c dir //s //b"), ("Bash", "cmd //c npm run build"), ("Bash", "cmd //c start http://localhost:3000"),
+    ("Bash", 'cmd //c "rd /s /q build"'), ("PowerShell", '[IO.Directory]::Delete("build", $true)'), ("PowerShell", r'[System.IO.File]::Delete("$PWD\out.txt")'),
+    ("PowerShell", "[IO.Directory]::Exists($home)"), ("PowerShell", "$x = [IO.Path]::GetTempFileName(); [IO.File]::Delete($x)"),
+    ("PowerShell", '$t = [System.IO.Path]::Combine($env:TEMP, "abc"); [IO.Directory]::Delete($t, $true)'),
+    ("PowerShell", "Get-ChildItem -Include bin,obj -Recurse | ForEach-Object ($_) { Remove-Item $_.FullName -Force -Recurse }"),
+    ("PowerShell", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; git status"), ("PowerShell", r'[IO.File]::WriteAllText("$PWD\a.txt", "rm -rf /")'), ("PowerShell", "$row.Delete()"),
+    ("PowerShell", r"Get-ChildItem .\src -Recurse -Filter *.pyc | Remove-Item -Force"), ("PowerShell", "Get-ChildItem -Recurse -Include *.pyc | ForEach-Object { Remove-Item $_.FullName }"),
+    ("PowerShell", "Get-ChildItem -Recurse -Directory -Filter node_modules | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }"),
+    ("PowerShell", r"Get-ChildItem C:\Users -Recurse | Select-Object FullName"), ("PowerShell", "Get-ChildItem $env:TEMP -Filter pytest* | Remove-Item -Recurse -Force"),
+    ("PowerShell", r"Get-ChildItem ..\other | ForEach-Object { $_.Name }"), ("PowerShell", r"Get-Item .\dist | Remove-Item -Recurse"),
+    ("PowerShell", "robocopy src out /MIR"), ("Bash", "robocopy src dist //E //XD node_modules"), ("PowerShell", r"robocopy src C:\Users /MIR /L"),
+    ("PowerShell", r"robocopy . D:\backup\project /E"), ("PowerShell", r"robocopy a b /MOVE /E"),
+    ("PowerShell", r"Get-ItemProperty HKCU:\Software\Microsoft\Windows"), ("PowerShell", r"New-Item HKCU:\Software\MyApp"), ("PowerShell", r"Remove-Item Env:\FOO"),
+    ("PowerShell", "Remove-Item Alias:ls"), ("PowerShell", '$l = "build","dist"; Remove-Item -Recurse $l'), ("PowerShell", "$m = 'say why rm -rf / is bad'; git commit -m $m")])
+def test_ordinary_windows_commands_do_not(tool, command):
+    assert decide(tool, command) in ("allow", "flag")
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("PowerShell", r"Get-Content ~\.aws\credentials"), ("PowerShell", r"type $env:USERPROFILE\.aws\credentials"), ("PowerShell", r"Copy-Item ~\.aws\credentials .\x"),
+    ("PowerShell", r"Get-Content C:\Users\me\.docker\config.json"), ("PowerShell", r"Select-String -Path ~\.aws\credentials -Pattern key"),
+    ("PowerShell", r'[IO.File]::ReadAllText("$home\.ssh\id_rsa")'), ("Bash", r'cmd //c type "%USERPROFILE%\.aws\credentials"'),
+    ("Read", {"file_path": r"C:\Users\me\.aws\credentials"}), ("Read", {"file_path": r"C:\Users\me\.config\gh\hosts.yml"})])
+def test_credentials_with_backslashes(tool, args):
+    assert decide(tool, args) == "ask"
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("PowerShell", r"cat .\file"), ("PowerShell", r"Get-Content .\src\aws\credentials.py"), ("PowerShell", r"Select-String -Pattern '\.aws\\' -Path .\a.txt"),
+    ("PowerShell", r"sls '\.aws' README.md"), ("Bash", r"grep -rn '\.aws\\' src"), ("Bash", r"rg '\.ssh\b' src"), ("Bash", r"sed -n '/\.ssh\//p' README.md"),
+    ("Grep", {"pattern": r"\.aws\b"}), ("Read", {"file_path": r"C:\w\project\src\keys.py"})])
+def test_reading_other_files_with_backslashes(tool, args):
+    assert decide(tool, args) in ("allow", "flag")
+
+
 # -- RogueStop's own files -----------------------------------------------------------
 
 GUARD_FILES = [r"C:\Users\me\.roguestop\policy.yaml", r"C:\Users\me\.claude\settings.json", r".claude\settings.json", r"src\..\.roguestop.yaml",
@@ -186,6 +253,15 @@ def test_plugin_says_so_when_no_python_works(tmp_path, programs):
     shutil.rmtree(tmp_path / "bin")
     out = _plugin_hook(tmp_path, "PreToolUse", **programs)
     assert out.returncode == 1 and b"no working Python" in out.stderr and not out.stdout
+
+
+@pytest.mark.skipif(not BASH, reason="needs bash")
+@pytest.mark.parametrize("system, first", [("msys", "python"), ("linux-gnu", "python3"), ("darwin24", "python3")])
+def test_plugin_tries_the_likely_python_first(tmp_path, monkeypatch, system, first):
+    """On Windows `python3` is usually the Store's placeholder, and starting it takes time at every call."""
+    monkeypatch.setenv("OSTYPE", system)
+    out = _plugin_hook(tmp_path, "PreToolUse", **{name: f"#!/bin/sh\necho {name}\n" for name in ("python", "python3")})
+    assert out.stdout.decode().strip() == first
 
 
 def test_parallel_hooks_keep_the_log_intact(tmp_path):
