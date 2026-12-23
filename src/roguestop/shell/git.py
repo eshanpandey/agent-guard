@@ -258,7 +258,7 @@ def overwrites(sh: "Shell", env: "Env", files: list[str], staged: bool, untracke
             folder = real(cwd)
             if not os.path.isdir(folder):
                 continue        # git would fail there too
-            found = sh.ask_git(gitstate.lost, folder, tuple(names), staged, untracked)
+            found = sh.ask_git(gitstate.lost, folder, tuple(names), staged, untracked, sh.own)
         if found is None:
             # In a script already on disk, a guess is not worth a question: the script is often run for something else.
             sh.hit("high", "Overwrites files with git, and whether they hold uncommitted changes can't be checked",

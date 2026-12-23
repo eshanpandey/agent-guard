@@ -102,6 +102,7 @@ class Shell:
         self.listed: set[str] = set()       # what `Get-ChildItem -Recurse` printed: stands for everything below a folder
         self.ran = 0                        # programs looked at
         self.from_disk = False              # following a script that was already there
+        self.own: frozenset[tuple[str, str]] = frozenset()     # files holding only the agent's changes (overwrite.py)
         self.git_answers: dict[tuple, list | None] = {}
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read

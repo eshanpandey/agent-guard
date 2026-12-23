@@ -51,8 +51,9 @@ def without(downloads: list[str], path: str, workspace: str, cwd: str) -> list[s
 
 
 def analyse(command: str, workspace: str, cwd: str, powershell: bool = False,
-            downloads: tuple[str, ...] | list[str] = ()) -> Analysis:
+            downloads: tuple[str, ...] | list[str] = (), own: frozenset[tuple[str, str]] = frozenset()) -> Analysis:
     shell = Shell(Paths(workspace, cwd), downloads=downloads)
+    shell.own = own
     try:
         shell.check(command, powershell)
         complete = True

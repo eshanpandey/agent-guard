@@ -6,6 +6,7 @@ failed. A folder that is not in a repository is an answer, not a failure.
 
 from __future__ import annotations
 
+import hashlib
 import os
 
 _SECONDS = 1.5
@@ -15,6 +16,23 @@ _SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "--
 _REBUILT = {"node_modules", "__pycache__", "dist", "build", "target", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache",
             ".tox", ".next", ".nuxt", ".turbo", ".cache", ".gradle", "coverage", "htmlcov"}
 _REBUILT_SUFFIX = (".pyc", ".pyo", ".o", ".obj", ".class", ".egg-info", ".log", ".tmp", ".tsbuildinfo", ".coverage", ".DS_Store")
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def _holds(path: str, expected: str | None) -> bool:
+    """Is `path` still exactly what was noted there?"""
+    if not expected:
+        return False
+    try:
+        if os.path.getsize(path) > 2_000_000:
+            return False
+        with open(path, "rb") as fh:
+            return digest(fh.read().decode("utf-8", "replace")) == expected
+    except OSError:
+        return False
 
 
 def rebuilt(path: str) -> bool:
@@ -56,28 +74,41 @@ def _status(folder: str, *args: str) -> list[tuple[str, str]] | None:
     return out
 
 
-def lost(folder: str, specs: list[str], staged: bool, untracked: bool) -> list[str] | None:
+def lost(folder: str, specs: list[str], staged: bool, untracked: bool,
+         own: frozenset[tuple[str, str]] = frozenset()) -> list[str] | None:
     """The files whose uncommitted changes `git restore` or `git checkout` of `specs` would overwrite.
 
     `staged`: the index is overwritten too. `untracked`: files are taken from another commit,
     which may write over one that git does not track. No specs: anywhere in the repository.
+    `own`: (path, digest) of files whose only uncommitted change is the agent's; those don't count.
     """
     entries = _status(folder, "--untracked-files=" + ("all" if untracked else "no"), "--", *(specs or [":/"]))
     if entries is None:
         return None
     out: list[str] = []
     top = None
+    mine = dict(own)
     for (x, y), path in entries:
+        if mine and x == " " and y == "M":
+            if top is None:
+                top = _top(folder)
+            full = os.path.realpath(os.path.join(top, path))
+            if _holds(full, mine.get(full)):
+                continue
         if "U" in (x, y) or (x, y) in (("A", "A"), ("D", "D")):
             if top is None:
-                done = _git(folder, "rev-parse", "--show-toplevel")
-                top = done[1].strip() if done and not done[0] else folder
+                top = _top(folder)
             if _conflicted(os.path.join(top, path)):
                 continue        # nobody has resolved it yet: both sides are still in git
             out.append(path)
         elif y in "MT?" or (staged and x in "MARCT"):
             out.append(path)
     return out
+
+
+def _top(folder: str) -> str:
+    done = _git(folder, "rev-parse", "--show-toplevel")
+    return done[1].strip() if done and not done[0] else folder
 
 
 def _conflicted(path: str) -> bool:

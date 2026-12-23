@@ -9,7 +9,6 @@ it back, and the agent did not write it itself in this session.
 from __future__ import annotations
 
 import collections
-import hashlib
 import os
 from typing import TYPE_CHECKING
 
@@ -64,10 +63,6 @@ def _read(path: str) -> str | None:
         return None
 
 
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8", "replace")).hexdigest()[:20]
-
-
 def _pieces(text: str) -> collections.Counter:
     out: list[str] = []
     for line in text.splitlines():
@@ -101,7 +96,7 @@ def judge(ctx: "Context") -> str | None:
         how = "a large file, most of which would be lost"
     else:
         counted = loss(old, new)
-        if not counted or ctx.state.written.get(path) == _digest(old):
+        if not counted or ctx.state.written.get(path) == gitstate.digest(old):
             return None
         how = f"{counted[0]} of its {counted[1]} lines would be lost"
     where = ctx.shell_paths()
@@ -128,6 +123,28 @@ def _remember(state: "SessionState", path: str, digest: str) -> None:
         del state.written[next(iter(state.written))]
 
 
+def _note_clean(state: "SessionState", path: str | None) -> None:
+    """Before the agent changes a file: could git give back what is in it now?
+
+    If so, and until anyone else changes it, its uncommitted changes are the agent's own.
+    """
+    if not path:
+        return
+    text = _read(path)
+    if text is not None and state.written.get(path) == gitstate.digest(text):
+        return      # nobody has touched it since the agent did: what was found then still holds
+    if path in state.clean:
+        state.clean.remove(path)
+    if text is not None and gitstate.recoverable(path):
+        state.clean = [*state.clean, path][-_MAX_REMEMBERED:]
+        _remember(state, path, gitstate.digest(text))
+
+
+def own_changes(state: "SessionState") -> frozenset[tuple[str, str]]:
+    """(path, digest) for the files that restoring from git would only undo the agent's own work on."""
+    return frozenset((p, state.written[p]) for p in state.clean if p in state.written)
+
+
 def before(ctx: "Context", shell: bool) -> None:
     """Note what the call is about to make, while the file as it was can still be seen."""
     if shell:
@@ -135,19 +152,21 @@ def before(ctx: "Context", shell: bool) -> None:
         return
     call = ctx.call
     new = new_content(call)
+    if new is not None or _EDITS.search(call.tool):
+        _note_clean(ctx.state, _path(call))
     if new is not None:
         if path := _path(call):
-            _remember(ctx.state, path, _digest(new))
+            _remember(ctx.state, path, gitstate.digest(new))
     elif _EDITS.search(call.tool) and (path := _path(call)) in ctx.state.written:
         text = _read(path)
-        if text is None or _digest(text) != ctx.state.written[path]:
+        if text is None or gitstate.digest(text) != ctx.state.written[path]:
             del ctx.state.written[path]        # someone else has changed it since
             return
         for edit in call.args.get("edits") or [call.args]:
             old, to = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
             if isinstance(old, str) and isinstance(to, str):
                 text = text.replace(old, to, -1 if edit.get("replace_all") else 1)
-        _remember(ctx.state, path, _digest(text))
+        _remember(ctx.state, path, gitstate.digest(text))
 
 
 def after(state: "SessionState", call: ToolCall) -> bool:
@@ -158,7 +177,7 @@ def after(state: "SessionState", call: ToolCall) -> bool:
     changed = False
     for path in paths:
         if (text := _read(path)) is not None:
-            _remember(state, path, _digest(text))
+            _remember(state, path, gitstate.digest(text))
             changed = True
     if state.pending:
         state.pending = []
