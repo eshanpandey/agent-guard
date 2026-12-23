@@ -359,7 +359,8 @@ def write_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) ->
     if name in ("new-item", "ni") and "name" in named:
         named["path"] = [f"{p}/{n}" for p in named.get("path") or ["."] for n in named["name"]]
     for target in [] if dry else named.get("path", []):
-        sh.write(target, env)
+        sh.write(target, env, append=name in ("add-content", "ac") or "append" in named,
+                 edits="noclobber" in named or (name in ("new-item", "ni") and "force" not in named))
     text = " ".join(plain(v) for v in named.get("value", [])) or stdin
     if not dry and name in ("set-content", "sc", "out-file", "tee-object"):
         sh.save([(t, False) for t in named.get("path", [])], text, env)
@@ -477,6 +478,8 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
             ops.append(a)
     if dest is None and len(ops) > 1:
         dest = ops.pop()
+    if dest and not any(a in ("-n", "--no-clobber") for a in args):
+        sh.env_lost(dest, env, ops)
     judge_move(sh, env, ops, dest)
     return ""
 
@@ -508,7 +511,10 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest is None and len(ops) > 1:
         dest = ops[-1]
     if dest:
-        sh.write(dest, env)
+        flags = [a for a in args if a.startswith("-")]
+        keeps = any(a in ("-n", "--no-clobber") for a in flags) if name != "ln" else \
+            not any(a == "--force" or re.match(r"-[a-zA-Z]*f", a) for a in flags)     # without -f, `ln` refuses
+        sh.write(dest, env, edits=keeps, sources=[o for o in ops if o != dest])
         if name != "scp":
             for op in ops[:-1] if ops and dest == ops[-1] else ops:
                 dl.follow(sh, op, dest, env)
@@ -523,7 +529,7 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def tee(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     for op in ops:
-        sh.write(op, env)
+        sh.write(op, env, append="-a" in opts or "--append" in opts)
     sh.save([(o, "-a" in opts or "--append" in opts) for o in ops], stdin, env)
     return stdin
 
@@ -1190,14 +1196,14 @@ def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         for op in ops:      # the script is among them, but names no file
             sh.note("write", env, sh.paths.posix(op))
             if "/" in op or op.startswith("."):
-                sh.write(op, env)
+                sh.write(op, env, edits=True)
     return decode("sed", args, stdin) or stdin or UQ
 
 
 @handler("patch")
 def patch(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     for op in options(args)[1][:1]:
-        sh.write(op, env)
+        sh.write(op, env, edits=True)
     return ""
 
 
@@ -1213,7 +1219,7 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
             if not a.startswith("-"):
                 sh.note("write", env, sh.paths.posix(a))
             if "/" in a and " " not in a:
-                sh.write(a, env)
+                sh.write(a, env, edits=True)
     i = 0
     while i < len(args):
         a = args[i]

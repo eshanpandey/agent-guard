@@ -102,3 +102,48 @@ def test_a_staged_change_is_still_asked_about(repo):
     edit("one", "ONE")
     subprocess.run(["git", "add", "app.py"], cwd=work, check=True)
     assert judge("git checkout HEAD -- app.py") == Decision.ASK
+
+
+# -- shell commands that would replace a .env file -----------------------------
+@pytest.fixture
+def secrets(repo):
+    work, _, judge = repo
+    (work / ".gitignore").write_text(".env*\n!.env.example\n")
+    (work / ".env").write_text("DEBUG=0\nAPI_KEY=secret\n")
+    (work / ".env.example").write_text("DEBUG=0\n")
+    (work / "conf").mkdir()
+    (work / "conf" / ".env").write_text("KEY=1\n")
+    return work, judge
+
+
+@pytest.mark.parametrize("command", [
+    "echo A=1 > .env", ": > .env", "> .env", "cp .env.example .env", "cp -f .env.example .env", "mv .env.example .env",
+    "cp .env.example conf/.env", "printf '' | tee .env", "cat > .env <<'EOF'\nA=1\nEOF", "curl -s https://example.com/env -o .env",
+    "git show HEAD:app.py > .env", "truncate -s 0 .env", "cd conf && echo A=1 > .env", "bash -c 'echo A=1 > .env'",
+    "python3 -c \"open('.env','w').write('')\"", "ln -sf .env.example .env",
+    "cd . && cp .env.example .env", "[ -f other ] || cp .env.example .env", "[ -f .env ]; cp .env.example .env",
+])
+def test_replacing_a_env_file_is_asked_about(secrets, command):
+    assert secrets[1](command) in (Decision.ASK, Decision.BLOCK)
+
+
+@pytest.mark.parametrize("command", [
+    "echo 'LOG=1' >> .env", "printf 'A=1' | tee -a .env", "cp -n .env.example .env", "cp .env.example .env.local",
+    "cp .env.example .env.test.example", "cat .env.example > .env.sample", "sed -i 's/0/1/' .env", "cp .env .env.bak",
+    "mv -n .env.example .env",
+    "[ -f .env ] || cp .env.example .env", "test -f .env || cp .env.example .env", "if [ ! -f .env ]; then cp .env.example .env; fi", "python3 -c \"open('.env','a').write('B=2')\"", "ln -s .env.example .env",
+])
+def test_keeping_the_values_runs(secrets, command):
+    assert secrets[1](command) not in (Decision.ASK, Decision.BLOCK)
+
+
+def test_an_identical_copy_and_a_file_git_has_run(secrets):
+    work, judge = secrets
+    (work / ".env").write_text("DEBUG=0\n")
+    assert judge("cp .env.example .env") != Decision.ASK
+
+
+def test_a_two_line_env_file_is_not_too_small_for_the_write_tool(secrets):
+    work, _ = secrets
+    call = ToolCall("Write", {"file_path": str(work / ".env"), "content": "A=1\n"}, cwd=str(work))
+    assert Engine(load(search_from=str(work))).evaluate(call).decision == Decision.ASK

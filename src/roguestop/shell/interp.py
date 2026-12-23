@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
+from .. import gitstate
 from . import downloads as dl
 from . import marks as mk
 from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
@@ -103,6 +104,8 @@ class Shell:
         self.ran = 0                        # programs looked at
         self.from_disk = False              # following a script that was already there
         self.own: frozenset[tuple[str, str]] = frozenset()     # files holding only the agent's changes (overwrite.py)
+        self.written: dict[str, str] = {}   # path -> digest of what the agent left there
+        self.tested: set[str] = set()       # files a `[ -f x ]` or `test -e x` asked about
         self.git_answers: dict[tuple, list | None] = {}
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
@@ -276,7 +279,38 @@ class Shell:
                     outs.append((f, r.op == ">>"))
         return stdin, outs
 
-    def write(self, target: str, env: Env, append: bool = False) -> None:
+    def env_lost(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = ()) -> None:
+        """Replacing a `.env` file whose values git can't give back, e.g. `cp .env.example .env`."""
+        if env.remote or unknown(target):
+            return
+        for cwd in env.cwds:
+            full = self.paths.resolve(plain(target), cwd)
+            if not full:
+                continue
+            source = self.paths.resolve(plain(sources[0]), cwd) if len(sources) == 1 and not unknown(sources[0]) else None
+            names = [full]
+            if sources and os.path.isdir(real(full)):
+                names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
+            for name in names:
+                if not gitstate.env_file(posixpath.basename(name)):
+                    continue
+                # `[ -f .env ] || cp .env.example .env`: the usual first run, which copies only if there is none.
+                if env.maybe and name in self.tested and len(sources) == 1 and "example" in posixpath.basename(plain(sources[0])):
+                    continue
+                if not self.paths.in_workspace(name) and (self.paths.temp(name) or not self.paths.in_home(name)):
+                    continue
+                path = real(name)
+                if not gitstate.has_values(path, real(source) if source else None) or gitstate.holds(path, self.written.get(path)):
+                    continue
+                if not self.ask_git(gitstate.recoverable, path):
+                    self.hit("high", f"Replaces {posixpath.basename(name)}, and git can't bring back the values in it", checked=True)
+                    return
+
+    def write(self, target: str, env: Env, append: bool = False, edits: bool = False,
+              sources: tuple[str, ...] | list[str] = ()) -> None:
+        """`edits`: the program changes the file in place. `sources`: what `cp` puts there."""
+        if not append and not edits:
+            self.env_lost(target, env, sources)
         if not append:      # appending loses nothing
             self.note("write", env, self.paths.posix(target))
         self.acts = self.acts or plain(target) not in ("/dev/null", "/dev/stdout", "/dev/stderr")
@@ -589,6 +623,10 @@ class Shell:
     def run(self, fields: list[str], env: Env, stdin: str, bent: bool = False) -> str:
         """Look at one program and its final arguments. Returns what it would print, as far as that is known."""
         from .programs import run_program
+        if fields and plain(fields[0]) in ("test", "["):
+            for flag, name in zip(fields[1:], fields[2:]):
+                if flag in ("-f", "-e", "-s") and (path := self.where(name, env)):
+                    self.tested.add(path)
         self.tick()
         self.depth += 1
         if self.depth > 25:

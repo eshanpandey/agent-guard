@@ -51,9 +51,11 @@ def without(downloads: list[str], path: str, workspace: str, cwd: str) -> list[s
 
 
 def analyse(command: str, workspace: str, cwd: str, powershell: bool = False,
-            downloads: tuple[str, ...] | list[str] = (), own: frozenset[tuple[str, str]] = frozenset()) -> Analysis:
+            downloads: tuple[str, ...] | list[str] = (), own: frozenset[tuple[str, str]] = frozenset(),
+            written: dict[str, str] | None = None) -> Analysis:
     shell = Shell(Paths(workspace, cwd), downloads=downloads)
     shell.own = own
+    shell.written = written or {}
     try:
         shell.check(command, powershell)
         complete = True

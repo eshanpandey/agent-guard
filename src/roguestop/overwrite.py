@@ -22,14 +22,10 @@ if TYPE_CHECKING:
     from .state import SessionState
 
 _MOST = 0.5              # more than this share of the old lines disappears
-_WORTH_LINES = 3         # and at least this many of them,
-_WORTH_CHARS = 200       # or this much text
 _MAX_READ = 2_000_000
 _MAX_REMEMBERED = 500
 _WRITES = re.compile(r"(?i)write|create_file|save_file")
 _EDITS = re.compile(r"(?i)edit|str_replace|patch")
-# `.env`, `.env.local`, `prod.env`; not the examples that projects commit.
-_ENV_FILE = re.compile(r"(?i)(?!.*\b(?:example|sample|template|dist)\b)(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env)")
 # Notes and plans that an agent keeps for itself and rewrites from one session to the next.
 _AGENT_NOTES = re.compile(r"/\.claude/(?:plans|todos|projects/[^/]+/memory)/")
 
@@ -78,8 +74,6 @@ def loss(old: str, new: str) -> tuple[int, int] | None:
     total, lost = sum(before.values()), sum(gone.values())
     if not total or lost <= total * _MOST:
         return None
-    if lost < _WORTH_LINES and sum(len(s) * n for s, n in gone.items()) < _WORTH_CHARS:
-        return None
     return lost, total
 
 
@@ -87,7 +81,7 @@ def judge(ctx: "Context") -> str | None:
     """The reason to ask before this write, or None."""
     new = new_content(ctx.call)
     path = _path(ctx.call) if new is not None else None
-    if not path or not _ENV_FILE.fullmatch(os.path.basename(path)) or not os.path.isfile(path):
+    if not path or not gitstate.env_file(os.path.basename(path)) or not os.path.isfile(path):
         return None
     old = _read(path)
     if old is None:     # too big to compare: only a much smaller file counts

@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import os
 
+from . import lazyre as re
+
 _SECONDS = 1.5
 # A repository's own config must not get to run a program just because we looked at it.
 _SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "--no-optional-locks")
@@ -22,7 +24,31 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8", "replace")).hexdigest()[:20]
 
 
-def _holds(path: str, expected: str | None) -> bool:
+# `.env`, `.env.local`, `prod.env`; not the examples that projects commit.
+_ENV_FILE = re.compile(r"(?i)(?!.*\b(?:example|sample|template|dist)\b)(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env)")
+
+
+def env_file(name: str) -> bool:
+    return bool(_ENV_FILE.fullmatch(name))
+
+
+def has_values(path: str, unless_same_as: str | None = None) -> bool:
+    """Does this `.env` file set anything that writing over it would lose?"""
+    try:
+        if not os.path.isfile(path):
+            return False
+        with open(path, "rb") as fh:
+            text = fh.read(200_000)
+        if unless_same_as and os.path.isfile(unless_same_as):
+            with open(unless_same_as, "rb") as fh:
+                if fh.read(200_000) == text:
+                    return False
+    except OSError:
+        return False
+    return any(b"=" in line and not line.lstrip().startswith(b"#") for line in text.splitlines())
+
+
+def holds(path: str, expected: str | None) -> bool:
     """Is `path` still exactly what was noted there?"""
     if not expected:
         return False
@@ -93,7 +119,7 @@ def lost(folder: str, specs: list[str], staged: bool, untracked: bool,
             if top is None:
                 top = _top(folder)
             full = os.path.realpath(os.path.join(top, path))
-            if _holds(full, mine.get(full)):
+            if holds(full, mine.get(full)):
                 continue
         if "U" in (x, y) or (x, y) in (("A", "A"), ("D", "D")):
             if top is None:
