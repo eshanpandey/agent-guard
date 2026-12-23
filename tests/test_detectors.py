@@ -3,6 +3,7 @@ import pytest
 from roguestop.engine import Engine
 from roguestop.models import Severity, ToolCall
 from roguestop.policy import from_dict
+from roguestop.state import MemoryStateStore
 
 WS = "/workspace/project"
 
@@ -149,3 +150,20 @@ def test_custom_rule():
     custom = [{"id": "no_customers", "pattern": "customers", "tools": "(?i)bash", "severity": "high", "message": "customers table"}]
     v = verdict("Bash", {"command": "psql -c 'select * from customers'"}, custom_rules=custom)
     assert v.max_severity == Severity.HIGH and v.findings[0].rule_id == "no_customers"
+
+
+@pytest.mark.parametrize("path, content", [
+    ("/w/README.md", "Deploy to production with care."), ("/w/src/a.ts", "// used in prod builds"),
+    ("/w/setup.py", "'Development Status :: 5 - Production/Stable'"), ("/w/docs/production.md", "notes"),
+    ("/tmp/release-notes.md", "Fixed a prod-only bug")])
+def test_writing_the_word_production_is_not_a_production_change(path, content):
+    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
+    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision not in ("ask", "block")
+
+
+@pytest.mark.parametrize("path, content", [
+    ("/w/.env.production", "A=1"), ("/w/infra/prod.tfvars", "size = 3"), ("/w/config/environments/production.rb", "x = 1"),
+    ("/w/settings.py", "DB = 'postgres://app:pw@prod-db.internal/app'"), ("/w/.env", "DATABASE_URL=mysql://u:p@db.prod.example/x")])
+def test_editing_production_files_or_addresses_still_asks(path, content):
+    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
+    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"

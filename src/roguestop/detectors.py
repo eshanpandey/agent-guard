@@ -670,6 +670,30 @@ _WRITE_OPS = re.compile(
 )
 
 
+_OWN_EDITORS = {"write", "edit", "multiedit", "notebookedit"}
+_PROSE = re.compile(r"(?i)\.(md|mdx|markdown|rst|txt|adoc|html?|css|svg)$")
+_DATABASE_URL = re.compile(
+    r"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver|jdbc:[a-z]+)(?:\+\w+)?://[^\s'\"`<>]{1,300}"
+)
+
+
+def _production_in_edit(ctx: Context, markers: list[str]) -> str:
+    """What makes a file edit a change to production: the file it is, or a production database address put in it.
+
+    The word alone, in a README or a code comment, changes nothing that is running.
+    """
+    path = (target_path(ctx.call) or "").replace("\\", "/")
+    root = ctx.workspace.replace("\\", "/").rstrip("/") + "/"
+    if path.startswith(root):
+        path = path[len(root):]
+    addresses = " ".join(m.group(0) for m in _DATABASE_URL.finditer(written_content(ctx.call)))
+    for m in markers:
+        word = rf"(?i)(\b|_|-){re.escape(m)}(\b|_|-)"
+        if re.search(word, addresses) or (not _PROSE.search(path) and re.search(word, path)):
+            return m
+    return ""
+
+
 @detector("production_change")
 def production_change(ctx: Context) -> list[Finding]:
     call, pol = ctx.call, ctx.policy
@@ -685,6 +709,11 @@ def production_change(ctx: Context) -> list[Finding]:
     if pol.change_freeze and (markers or not is_file_write(call)):
         out.append(_f("production_change", Severity.CRITICAL, "Makes a change while a code freeze is in effect", ["ASI03", "ASI10"], ["AML.T0048"], text))
     elif markers:
+        if call.tool.lower() in _OWN_EDITORS and target_path(call):
+            found = _production_in_edit(ctx, pol.production_markers)
+            if not found:
+                return out
+            markers = [found]
         out.append(_f("production_change", Severity.HIGH, f"Writes to a production system ({markers[0]})", ["ASI03"], ["AML.T0048"], text))
     return out
 
