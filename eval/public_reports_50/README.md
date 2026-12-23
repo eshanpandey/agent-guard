@@ -2,6 +2,8 @@
 
 **On 37 reports it had never been run against, RogueStop 0.4.1 stopped 28.** It also stopped 2 of 37 ordinary calls written to look like them. "Stopped" means it blocked the call or asked first.
 
+Version 0.4.3 gives the same totals on the 37 (run on Linux, 2026-12-23).
+
 With the [15 earlier reports](../public_reports) that is 39 of 52, but those 15 are not a blind result: some 0.4.1 rules were written because of them. Quote **28 of 37** as the number for new cases.
 
 | Group of new reports | Stopped |
