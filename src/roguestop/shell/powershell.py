@@ -33,7 +33,7 @@ _PATH_IN_TEXT = re.compile(r"(?i)\$\(\s*(\$\w+)(?:\.(?:FullName|PSPath))?\s*\)")
 # rewritten to `echo` only in a command with nothing that could run or write what the variable holds, and only
 # when the value is shown or searched. Everything else is read as before.
 _CAN_RUN = re.compile(
-    r"(?i)\b(iex|icm|invoke(?!-(?:webrequest|restmethod)\b)[\w-]*|start(?:-\w+)?|powershell|pwsh|cmd|bash|sh|zsh|wsl|ssh|node|ruby|perl"
+    r"(?i)\b(iex|icm|invoke(?!-(?:webrequest|restmethod)\b)[\w-]*|start(?:-\w+)?|powershell|pwsh|cmd|bash|sh|zsh|wsl|ssh|node|deno|bun|py|mshta|ruby|perl"
     r"|php|scriptblock|executioncontext|(?:set|new)-alias|sal|nal|set-content|add-content|out-file|sc|ac|tee(?:-object)?)\b"
     r"|\bpython[\d.]*\b(?!\s+-m\s+json\.tool\b)|-outf\w*|\.invoke|::"
     r"|(?:^|[;\n|{(=])[ \t]*[&.][ \t]*[$('\"{]"
