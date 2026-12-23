@@ -5,10 +5,13 @@ from __future__ import annotations
 import base64
 import binascii
 import fnmatch
+import os
+import posixpath
 import shlex
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from .. import gitstate
 from .. import lazyre as re
 from . import code as code_rules
 from .git import run_git
@@ -16,6 +19,7 @@ from .interp import TEMP_VARS, Env, decode, printf
 from . import downloads as dl
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
+from .paths import real
 from .powershell import BLOCK
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
 from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
@@ -240,8 +244,35 @@ def judge_delete(sh: "Shell", env: Env, field: str, recursive: bool) -> None:
             sev = "high"
         sh.hit("high" if sev == "unknown" else sev, f"{msg} ({show(field)})", guess=sev == "unknown")
         return
+    if recursive and uncommitted_below(sh, env, field):
+        return
     if recursive and field[:1] == US:
         sh.hit("medium", f"Recursively deletes a path that is only known at run time ({show(field)})", guess=True)
+
+
+def uncommitted_below(sh: "Shell", env: Env, field: str) -> bool:
+    """`rm -rf src` inside the project is fine while git has all of it, and not while `src` holds edits."""
+    spelled = sh.paths.posix(field)
+    head, _, last = spelled.rpartition("/")
+    if head and last and plain(last) == "*":        # `src/*`
+        spelled = head
+    spelled = spelled.rstrip("/") or "/"
+    if env.remote or unknown(spelled) or any(c in GLOBS for c in spelled):
+        return False
+    for cwd in env.cwds:
+        full = sh.paths.resolve(plain(spelled), cwd)
+        if not full or not sh.paths.in_workspace(full) or gitstate.rebuilt(posixpath.relpath(full, sh.paths.workspace)):
+            continue
+        folder = real(full)
+        if not os.path.isdir(folder) or os.path.islink(folder):
+            continue
+        # Edits to tracked files only. If git can't say, the delete is treated like any other in the project.
+        found = sh.ask_git(gitstate.lost, folder, (".",), False, False, sh.own)
+        if found:
+            more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+            sh.hit("high", f"Deletes a folder with uncommitted changes in {', '.join(found[:3])}{more}", checked=True)
+            return True
+    return False
 
 
 def options(args: list[str]) -> tuple[list[str], list[str]]:
@@ -546,11 +577,15 @@ def tee(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 @handler("truncate")
 def truncate(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     skip = False
+    sizes = [b for a, b in zip(args, args[1:]) if a in ("-s", "--size")] + [a[2:] for a in args if a.startswith("-s") and len(a) > 2]
+    sizes += [a[7:] for a in args if a.startswith("--size=")]
     for a in args:
         if skip or a.startswith("-"):
             skip = a in ("-s", "-r", "-o", "--size", "--reference") and not skip
             continue
         sh.write(a, env)
+        if sizes == ["0"]:
+            sh.env_lost(a, env, blank=True)
         for cwd in env.cwds:
             full = sh.paths.resolve(plain(a), cwd) if not unknown(a) else None
             if full and not sh.paths.in_workspace(full) and not sh.paths.temp(full):
@@ -564,6 +599,9 @@ def dd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     for a in args:
         if a.startswith("of="):
             sh.write(a[3:], env)
+            if any(b in ("if=/dev/zero", "if=/dev/null", "if=/dev/random", "if=/dev/urandom") for b in args) \
+                    and not any(b.startswith(("seek=", "conv=notrunc", "oflag=append")) or "notrunc" in b for b in args):
+                sh.env_lost(a[3:], env, blank=True)
     return UQ
 
 

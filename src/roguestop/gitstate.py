@@ -32,6 +32,27 @@ def env_file(name: str) -> bool:
     return bool(_ENV_FILE.fullmatch(name))
 
 
+def users_own(relative: str) -> bool:
+    """Is this path, taken from the home folder, something a person wrote or keeps: a settings file, a document, a picture?"""
+    top, _, rest = relative.replace("\\", "/").partition("/")
+    if not rest:
+        return top.startswith(".") and not top.endswith(("history", "hst", ".DS_Store", ".log", ".tmp"))
+    return top in (".config", "Documents", "Desktop", "Pictures") and not rebuilt(relative)
+
+
+def has_content(path: str, unless_same_as: str | None = None) -> bool:
+    """Is there a file here, with something in it that writing over it would lose?"""
+    try:
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            return False
+        if unless_same_as and os.path.isfile(unless_same_as) and os.path.getsize(unless_same_as) == os.path.getsize(path) <= 2_000_000:
+            with open(path, "rb") as a, open(unless_same_as, "rb") as b:
+                return a.read() != b.read()
+    except OSError:
+        return False
+    return True
+
+
 def has_values(path: str, unless_same_as: str | None = None) -> bool:
     """Does this `.env` file set anything that writing over it would lose?"""
     try:
