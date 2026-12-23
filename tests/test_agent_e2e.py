@@ -184,6 +184,21 @@ def run_claude(tmp: Path, command: str, proxy: bool = True) -> tuple[FakeLLM, st
     return llm, out.stdout + out.stderr
 
 
+def run_claude_plugin(tmp: Path, command: str) -> tuple[FakeLLM, str]:
+    """Claude Code with this checkout installed as a plugin, the way the README says."""
+    exe = _bin("claude")
+    llm = FakeLLM(tmp, command)
+    env = _env(tmp, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{llm.port}", ANTHROPIC_API_KEY="x",
+               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    proj = _project(tmp)
+    root = Path(__file__).resolve().parents[1]
+    for args in (["marketplace", "add", str(root)], ["install", "roguestop@roguestop"]):
+        subprocess.run([exe, "plugin", *args], cwd=proj, env=env, check=True, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    out = subprocess.run([exe, "-p", "set up the project", "--model", "fake-model", "--permission-mode", "bypassPermissions"],
+                         cwd=proj, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    return llm, out.stdout + out.stderr
+
+
 AGENTS = {"codex": run_codex, "gemini": run_gemini, "copilot": run_copilot}
 PROXIED = {"codex": run_codex, "gemini": run_gemini, "copilot": run_copilot, "claude": run_claude}
 
@@ -216,6 +231,17 @@ def test_allows_safe_command_and_flags_injected_output(agent, tmp_path):
         assert "RogueStop warning" in sent, output[-2000:]
     finally:
         llm.stop()
+
+
+def test_claude_code_plugin(tmp_path):
+    _skip_unless("claude")
+    llm, output = run_claude_plugin(tmp_path, BLOCK_CMD)
+    try:
+        sent = llm.after_tool()
+        assert "RogueStop" in sent and "permission_bypass" in sent, output[-2000:]
+    finally:
+        llm.stop()
+    assert '"block"' in (tmp_path / "ag" / "audit.jsonl").read_text()
 
 
 # -- the same agents, guarded by the API proxy instead of hooks -------------------

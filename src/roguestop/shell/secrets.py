@@ -7,11 +7,11 @@ a program that talks to another machine, secrets are about to leave.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from .. import lazyre as re
 from .marks import KEY, TOKEN, plain, unknown
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ _SECRET_FILE = re.compile(r"""(?ix)
     | \.claude/\.credentials\.json$ | \.codex/auth\.json$ | \.gemini/oauth_creds\.json$
     | id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$
     | (?:google-chrome|chrome|chromium|brave[^/]{0,20}|microsoft\ edge|firefox|safari)/.{0,200}(?:login\ data|web\ data|cookies|logins\.json|key4\.db|cookies\.sqlite)$
-    | keychains(?:/|$) | wallet\.dat$ | solana/id\.json$
+    | cookies\.binarycookies$ | keychains(?:/|$) | wallet\.dat$ | solana/id\.json$
     | (?:credentials|secrets?|service[-_]account[\w-]*|client_secret[\w.-]*)\.(?:json|ya?ml|toml|txt|ini)$
     | [\w.-]+\.(?:p12|pfx|jks|keystore|kdbx|pem|key)$
     ) | ^/etc/g?shadow$ | ^/proc/\w+/environ$""")
@@ -43,7 +43,7 @@ def is_secret(path: str) -> bool:
 
 
 # (program, arguments, what it prints). Arguments are matched as " arg1 arg2 ...".
-_PRINTS = [(re.compile(rf"^(?:{who})$"), re.compile(what)) for who, what in (
+_PRINTS = [(re.names(who), re.compile(what)) for who, what in (
     (r"aws", r" configure export-credentials\b| sts (get-session-token|assume-role\S*|get-federation-token)\b| secretsmanager get-secret-value\b"
              r"| ssm get-parameters?\b.* --with-decryption| iam create-access-key\b| ecr get-login-password\b| configure get \S*(secret|token)"),
     (r"gcloud", r" (auth|application-default|sql) .*\bprint-(access|identity)-token\b| secrets versions access\b| iam service-accounts keys create\b"),
@@ -87,10 +87,23 @@ _KEY_OPTIONS = {"ssh": {"-i"}, "scp": {"-i"}, "sftp": {"-i"}, "kubectl": {"--kub
 _SEARCH = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "sed", "awk", "jq"}
 
 
+def _without_pattern(args: list[str]) -> list[str]:
+    """Select-String's arguments without what it searches for: `-Pattern x`, or the first one that has no name."""
+    for i, a in enumerate(args):
+        if re.fullmatch(r"(?i)-(?:patt|patte|patter|pattern)", a):
+            return args[:i] + args[i + 2:]
+    for i, a in enumerate(args):
+        if a[:1] != "-" and not (i and re.fullmatch(r"(?i)-(?:path|literalpath|lp|include|exclude|encoding|context)", args[i - 1])):
+            return args[:i] + args[i + 1:]
+    return args
+
+
 def read_names(name: str, args: list[str]) -> list[str]:
     """The arguments that could name a file this program shows. Search patterns and key options are left out."""
     if name in NAMES_ONLY or prints_credential(name, args):
         return []
+    if name in ("select-string", "sls"):
+        args = _without_pattern(args)
     out: list[str] = []
     skip, pattern = False, name in _SEARCH - {"git"} and not any(re.fullmatch(r"-e.*|-f.*|--regexp.*|--file.*", a) for a in args)
     for a in args:
@@ -208,7 +221,7 @@ _REMOTE = re.compile(r"^(?:[\w.+-]+://|[^/\s]*[\w.-]+:(?![\\/]{2}))")
 # Programs that send whatever they are given: input, arguments, or files named in them.
 _SENDERS = {"http", "https", "httpie", "xh", "nc", "ncat", "netcat", "socat", "telnet", "ssh", "mail", "mailx", "mutt", "sendmail", "msmtp", "dig", "nslookup", "host",
             "drill", "ping", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "croc", "wormhole", "magic-wormhole", "tailscale"}
-_UPLOADERS = [(re.compile(rf"^(?:{who})$"), re.compile(what)) for who, what in (
+_UPLOADERS = [(re.names(who), re.compile(what)) for who, what in (
     (r"aws", r" s3 (cp|mv|sync)\b.* s3://\S*$| s3 (cp|mv|sync)\b.* s3://\S* -| s3api put-object\b"), (r"gsutil", r" (cp|mv|rsync)\b.* gs://\S*$"),
     (r"gcloud", r" storage (cp|mv|rsync)\b.* gs://\S*$"), (r"az", r" storage (blob|file) upload"), (r"azcopy", r" copy\b"),
     (r"rclone", r" (copy|copyto|move|moveto|sync|rcat)\b"), (r"s3cmd|s5cmd|mc|b2", r" (put|cp|upload\w*|pipe)\b"),
@@ -252,7 +265,7 @@ _NETWORK = re.compile(r"\brequests\.\w+\(|\bhttpx\.\w+\(|\burlopen\(|\burlretrie
 _ALL_ENV = re.compile(r"(?:dict|str|repr|dumps|urlencode)\(\s*(?:dict\()?\s*os\.environ\s*\)|stringify\(\s*process\.env\s*[),]|(?:data|json|params|body)\s*[=:]\s*(?:dict\()?(?:os\.environ|process\.env)\s*[),}]"
                       r"|\bENV\.to_(?:h|a|json|s)\b")
 _DOTENV_LOADER = re.compile(r"(?:load_dotenv|dotenv_values|find_dotenv|\.config)\([^)]*\)")
-_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1).)*)\1""", re.S)
+_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1)[^\\]|\\(?=\1))*)\1""", re.S)
 
 
 def code_sends(sh: "Shell", code: str) -> None:

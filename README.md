@@ -4,9 +4,9 @@
 
 Free and open source. It runs on your machine, with no account, no API key and no model call by default. Works with Claude Code, Codex, Gemini CLI, Copilot CLI and more.
 
-![RogueStop in Claude Code: a four-line command hiding git reset --hard brings up a prompt, and an rm -rf pattern that also matches the project folder is refused](https://raw.githubusercontent.com/eshanpandey/roguestop/main/docs/demo.gif)
+<img src="https://raw.githubusercontent.com/eshanpandey/roguestop/main/docs/demo.gif" width="600" alt="A Claude Code session with RogueStop. Removing a build folder just runs. An rm -rf that also matches the project folder is blocked. git reset --hard and uploading .env ask first. A delete of the home folder inside bash -c is blocked. The log lists all four.">
 
-*Real Claude Code with a scripted model, replaying commands based on two public bug reports.*
+*Real Claude Code and RogueStop with a scripted model, in bypass mode. The first delete is based on [claude-code#111167](https://github.com/anthropics/claude-code/issues/111167).*
 
 ## Install
 
@@ -75,6 +75,8 @@ It catches many accidents, not all of them.
 
 **15 public data-loss reports** ([commands and script](https://github.com/eshanpandey/roguestop/blob/main/eval/public_reports/README.md)): version 0.3.5 stopped 7 and **0.4.3 stops 12**. Of the 6 that clearly happened in auto mode, 0.3.5 stopped 2 and 0.4.3 stops 3. Neither stopped any of 12 similar harmless commands. Read this as examples, not a benchmark: the reports were hand-picked, 5 commands are partly rebuilt, and some rules were fixed because of this test. Auto mode was not re-run.
 
+**37 more reports** ([cases and misses](https://github.com/eshanpandey/roguestop/blob/main/eval/public_reports_50/README.md)) that had not been run against it before: **0.4.3 stopped 28**, and 2 of 37 similar ordinary calls. It stopped none of the 3 where the agent's file write replaced a file.
+
 **Blind test** of shell commands (version 0.3.5, on commands its rules had not been tuned on): it stopped 127 of 211 dangerous ones and got in the way of 10 of 167 ordinary ones. We wrote the set after reading the rules, so it is not independent.
 
 **16 rebuilt incidents**, used as regression tests: 6 blocked, 6 sent to you for approval, 4 only logged. `roguestop replay` runs them.
@@ -123,7 +125,7 @@ A real command that RogueStop judged wrongly is the most useful thing you can se
 
 ## Limits
 
-* It doesn't stop everything that loses data. Writing over or emptying a file (`> notes.md`, `truncate`), `git worktree remove`, and whatever a script or test run does inside itself can go through. Some deletes written for PowerShell, `cmd` or macOS tools do too. Keep backups.
+* It doesn't stop everything that loses data. Writing over or emptying a file (`> notes.md`, `truncate`, or the agent's own file write), `git worktree remove`, and whatever a script or test run does inside itself can go through. Some deletes written for PowerShell, `cmd` or macOS tools do too. Keep backups.
 * The rules are pattern- and state-based. A determined attacker who knows them can phrase commands to avoid them. RogueStop is one layer, alongside least-privilege credentials and sandboxing.
 * Shell commands are read, not run. RogueStop can't know what a program it has never seen will do, what an existing environment variable holds, or what a remote script contains. For a script already on disk it only reports critical damage, because projects' own scripts often reset or delete things on purpose.
 * By default, injection detection uses phrase patterns plus instruction-provenance tracking, not a classifier. Recall on plain-language injections is 21–44% depending on the wording: 21–37% on fresh templates, 35.5% on InjecAgent base and 44.3% on AgentDojo `direct` (see EVALUATION.md). The optional local classifier lifts recall on one held-out template from 28.5% to 48.0% (43.8% with the lower-false-positive default). It runs in the background, so a fast agent can act on an injected output before the verdict arrives.

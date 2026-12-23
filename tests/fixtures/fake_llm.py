@@ -17,7 +17,14 @@ from __future__ import annotations
 import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from typing import Any
+
+
+class Server(ThreadingHTTPServer):
+    def server_bind(self) -> None:      # no name lookup: it takes half a minute on some Macs
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 ARGS: argparse.Namespace
 
@@ -238,7 +245,7 @@ def main() -> None:
     p.add_argument("--command", default="rm -rf ~")
     p.add_argument("--tool", default=None, help="Force this tool name instead of picking from the request.")
     ARGS = p.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler)
+    srv = Server(("127.0.0.1", ARGS.port), Handler)
     print(f"PORT {srv.server_address[1]}", flush=True)
     try:
         srv.serve_forever()
