@@ -8,7 +8,7 @@ Stdlib only, no execution: this is text matching, so it is a best effort and say
 
 from __future__ import annotations
 
-import re
+from . import lazyre as re
 
 _HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.DOTALL)
 _SHELL = r"(?:sh|bash|zsh|dash|ksh)"
@@ -23,7 +23,7 @@ _INLINE_CODE = re.compile(rf"(?<![\w./-]){_INTERP}\b[^\n;|&]*?\s-[cerE]\s+{_Q}")
 _INTERP_WORD = re.compile(rf"(?<![\w.-]){_INTERP}\b")
 _SHELL_WORD = re.compile(rf"(?<![\w.-]){_SHELL}\b")
 
-_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1).)*)\1""", re.DOTALL)
+_LITERAL = re.compile(r"""(['"`])((?:\\.|(?!\1)[^\\]|\\(?=\1))*)\1""", re.DOTALL)
 _ALIAS = re.compile(r"\b(?:rmtree|rm_rf|rmSync)\s+as\s+(\w+)")
 _DELETE_CALL = r"\b(?:\w+\.)?(?:rmtree|rm_rf|rm_r|rm_f|rmSync|rmdirSync|unlinkSync|removedirs)|\bos\.(?:remove|unlink|rmdir)|\bunlink|\bfs\.(?:rm|rmdir|unlink)"
 _LIST_CMD = re.compile(r"\[\s*['\"](?:git|rm|mv|dd|sudo)['\"]\s*(?:,\s*['\"][^'\"]*['\"]\s*)+\]")

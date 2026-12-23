@@ -18,7 +18,8 @@ from ..engine import Engine
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
-from ..textio import read_json, write_json
+from ..textio import read_event, read_json, write_json
+from ..watchdog import MESSAGE, deadline, monitoring, note_mode, unchecked
 from .hooks_base import problem_text
 
 HOOK_COMMAND = "roguestop hook claude-code"
@@ -39,7 +40,8 @@ def handle(event: dict[str, Any], engine: Engine | None = None) -> dict[str, Any
         agent="claude-code",
         cwd=cwd,
     )
-    engine = engine or _engine(cwd)
+    engine = engine or _engine(call.cwd)
+    note_mode(engine.policy.mode)
 
     if name == "UserPromptSubmit":
         # The user's own words are trusted intent; used to tell their requests
@@ -91,10 +93,21 @@ def _warning(verdict: Verdict) -> dict[str, Any] | None:
     return None
 
 
+def _out_of_time(event: Any, stdout: TextIO) -> int:
+    """Too slow to finish: ask before a call, and say so after one or after a prompt. Loads nothing."""
+    name = event.get("hook_event_name", "PreToolUse") if isinstance(event, dict) else "PreToolUse"
+    pre = name == "PreToolUse" and not monitoring()
+    out = _decision(unchecked()) if pre else _notice(None, [MESSAGE.lower()])
+    json.dump(out, stdout)
+    stdout.flush()
+    return 0
+
+
 def run_hook(stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> int:
     try:
-        event = json.load(stdin)
-        out = handle(event)
+        event = read_event(stdin)
+        with deadline(lambda: _out_of_time(event, stdout)):
+            out = handle(event)
     except Exception as exc:  # fail open: never break the user's agent because of us
         print(f"roguestop: hook error, allowing call: {exc}", file=sys.stderr)
         out = _notice(None, [f"it failed and let this call through unchecked ({exc})"])

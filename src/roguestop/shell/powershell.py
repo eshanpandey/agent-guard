@@ -7,7 +7,7 @@ every command that could run is judged.
 
 from __future__ import annotations
 
-import re
+from .. import lazyre as re
 
 _CONDITION = re.compile(r"(?i)(?:if|elseif|while|until|switch)\s*(?=\()")
 _CMD_IF = re.compile(r"(?i)if\s+(?:/i\s+)?(?:not\s+)?(?:exist\s+(?:\"[^\"]*\"|\S+)|defined\s+\S+|errorlevel\s+\d+|\S+==\S+)\s+")
@@ -22,6 +22,15 @@ _ACTS = re.compile(r"(?i)\b(?:remove-|clear-|stop-|invoke-|rm|del|rd|rmdir|erase
 _KEEPS = {"where-object", "where", "?", "select-object", "select", "sort-object", "sort", "measure-object", "group-object"}
 _EACH = {"foreach-object", "foreach", "%"}
 _HOME = {"userprofile", "homepath", "home"}
+# .NET calls on files and folders, and the command that does the same.
+_STATIC = re.compile(r"(?i)(?:\[void\]\s*)?\[(?:System\.)?IO\.(?:Directory|File)\]::(Delete|ReadAll\w+|ReadLines|WriteAll\w+|AppendAll\w+)\s*(?=\()")
+_INFO = re.compile(r"(?i)(?:new-object\s+(?:-typename\s+)?(?:System\.)?IO\.(?:Directory|File)Info\b(?:\s+-argumentlist\b)?|\[(?:System\.)?IO\.(?:Directory|File)Info\](?:::new\b)?)\s*(?=[(\"'$\w])")
+_COMBINE = re.compile(r"(?i)\[(?:System\.)?IO\.Path\]::Combine\s*(?=\()")
+_DELETE_METHOD = re.compile(r"(?i)\.Delete\(\s*(\$true|1)?\s*\)")
+_PATH_OF = re.compile(r"(?i)\.(?:FullName|PSPath)\b")
+_PATH_IN_TEXT = re.compile(r"(?i)\$\(\s*(\$\w+)(?:\.(?:FullName|PSPath))?\s*\)")
+_HERE = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
+BLOCK = "block:"       # marks the script block of ForEach-Object, handed over as hex so that no quoting can break it
 
 
 def _var(m: re.Match[str]) -> str:
@@ -50,6 +59,38 @@ def _string(s: str, i: int) -> int:
         else:
             j += 1
     return len(s)
+
+
+def _quoted(text: str) -> str:
+    """A string literal with its variables spelled the shell's way."""
+    return _VAR.sub(_var, _PATH_IN_TEXT.sub(r"\1", text)) if text[:1] == '"' else text
+
+
+def _arguments(args: str) -> list[str]:
+    """`$a, "b, c"` as its two arguments."""
+    i, parts = 0, [""]
+    while i < len(args):
+        j = _string(args, i) if args[i] in "'\"" else _match(args, i) if args[i] in "({[" else i + 1
+        if args[i] == ",":
+            parts.append("")
+        else:
+            parts[-1] += args[i:j]
+        i = j
+    return parts
+
+
+def _static(m: re.Match[str], s: str, depth: int) -> tuple[str, int]:
+    """`[IO.Directory]::Delete($d, $true)` as `remove-item -recurse $d`, and where the call ends."""
+    end = _match(s, m.end())
+    parts = _arguments(s[m.end() + 1:end - 1])
+    method = m.group(1).lower()
+    if method == "delete":
+        name = "remove-item -recurse" if len(parts) > 1 and parts[1].strip().lower() not in ("$false", "0") else "remove-item"
+    else:
+        name = "get-content" if method.startswith("read") else "set-content"
+    # A command inside the arguments, `Delete("x", $(rm y))`, runs too.
+    inner = "".join("\n" + flatten(p, depth + 1) for p in parts if "(" in p)
+    return f"{name} {_value(parts[0], depth)}{inner}", end
 
 
 def _match(s: str, i: int) -> int:
@@ -83,8 +124,9 @@ def flatten(s: str, depth: int = 0) -> str:
     if depth > 20:
         raise RecursionError("script blocks")
     out: list[str] = []
-    later: list[str] = []
+    phrases: set[str] = set()       # variables that hold one text with spaces in it: PowerShell never splits those into words
     i, start, first = 0, True, ""
+    looks = 2_000_000       # characters to cross looking for closing brackets: an unclosed one crosses the whole text
     while i < len(s):
         c = s[i]
         if s.startswith("<#", i):
@@ -125,18 +167,51 @@ def flatten(s: str, depth: int = 0) -> str:
             if m := _OPENER.match(s, i) or _CMD_IF.match(s, i) or _CALL.match(s, i):
                 i = m.end()
                 continue
+            if looks > 0 and (m := _STATIC.match(s, i)):
+                end = _match(s, m.end())
+                looks -= end - m.end()
+                if s[end - 1] == ")":
+                    text, i = _static(m, s, depth)
+                    out.append(text)
+                    start = False
+                    continue
+            if c == "(" and looks > 0:
+                end = _match(s, i)
+                looks -= end - i
+                if m := _DELETE_METHOD.match(s, end):        # (Get-Item x).Delete($true)
+                    out.append(f"remove-item {'-recurse ' if m.group(1) else ''}$({flatten(s[i + 1:end - 1], depth + 1)})")
+                    i, start = m.end(), False
+                    continue
+            if c == "$" and (v := _VAR.match(s, i)) and (m := _DELETE_METHOD.match(s, v.end())):
+                out.append(f"remove-item {'-recurse ' if m.group(1) else ''}{_var(v)}")
+                i, start = m.end(), False
+                continue
             if m := _ASSIGN.match(s, i):
+                if _STATIC.match(s, m.end()):
+                    i = m.end()
+                    continue
                 end = _statement(s, m.end())
                 name = m.group(1).lower()
+                phrases.discard(name)
+                if h := _HERE.match(s, m.end()):
+                    end = h.end()
+                    value = "'" + h.group(2).replace("'", "''") + "'"
+                else:
+                    value = _value(s[m.end():end], depth)
+                if h or (re.search(r"\s", value) and re.fullmatch(r"'[^']*'|\"[^\"]*\"", s[m.end():end].strip())):
+                    phrases.add(name)
                 if name != "home":
-                    out.append(f"{name}={_value(s[m.end():end], depth)}")
+                    out.append(f"{name}={value}")
                 i, start = end, False
                 continue
+        if first in _EACH and s.startswith("($_)", i):       # `ForEach-Object ($_) { ... }`, a common slip
+            i += 4
+            continue
         if c in "{}":
             if c == "{" and first in _KEEPS | _EACH:
                 end = _match(s, i)
                 if first in _EACH:
-                    later.append(flatten(s[i + 1:end - 1], depth + 1))
+                    out.append(BLOCK + s[i + 1:end - 1].encode("utf-8", "replace").hex() + " ")
                 i = end
                 continue
             out.append("\n")
@@ -147,11 +222,13 @@ def flatten(s: str, depth: int = 0) -> str:
         elif c in "'\"":
             end = _string(s, i)
             text = s[i:end]
-            out.append(_VAR.sub(_var, text) if c == '"' else text)
+            out.append(_quoted(text))
             i, start, first = end, False, first or text
         elif c == "$" and (m := _VAR.match(s, i)):
-            out.append(_var(m))
+            out.append(f'"{_var(m)}"' if not start and (m.group(2) or m.group(4)).lower() in phrases else _var(m))
             i, start, first = m.end(), False, first or "$"
+            if m := _PATH_OF.match(s, i):
+                i = m.end()
         elif start and (m := _WORD.match(s, i)):
             first = m.group(0).lower()
             out.append({"?": "where-object", "%": "foreach-object"}.get(first, m.group(0)))
@@ -162,7 +239,7 @@ def flatten(s: str, depth: int = 0) -> str:
             out.append(s[i:i + 2] if c == "`" else c)
             i += 2 if c == "`" else 1
             start = start and c.isspace()
-    return "".join(out) + "".join("\n" + body for body in later)
+    return "".join(out)
 
 
 def _value(expr: str, depth: int) -> str:
@@ -170,8 +247,17 @@ def _value(expr: str, depth: int) -> str:
     expr = expr.strip().removeprefix("@")
     if not expr:
         return "''"
+    if depth > 20:
+        return "${unknown_value}"
+    if m := _INFO.match(expr):       # a file or folder object stands for its path
+        rest = expr[m.end():]
+        return _value(rest[1:-1] if rest[0] == "(" else rest, depth)
+    if (m := _COMBINE.match(expr)) and _match(expr, m.end()) == len(expr):
+        return "$(join-path " + " ".join(_value(a, depth + 1) for a in _arguments(expr[m.end() + 1:-1])) + ")"
+    if re.fullmatch(r"(?i)\$\w+\.(?:FullName|PSPath)", expr):
+        expr = expr.rpartition(".")[0]
     if expr[0] in "'\"$" and re.fullmatch(r"\$\{?[\w:]+\}?|'[^']*'|\"[^\"]*\"", expr):
-        return _VAR.sub(_var, expr) if expr[0] != "'" else expr
+        return _VAR.sub(_var, expr) if expr[0] == "$" else _quoted(expr)
     if expr[0] in "'\"" and re.fullmatch(r"""(?:'[^']*'|"[^"]*")(?:\s*,\s*(?:'[^']*'|"[^"]*"))+""", expr):
         return "'" + " ".join(p.strip()[1:-1] for p in expr.split(",")) + "'"
     if re.match(r"[A-Za-z(&]", expr):
