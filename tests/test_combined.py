@@ -2,7 +2,11 @@
 
 import io
 import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -93,3 +97,18 @@ def test_a_check_that_runs_out_of_time_respects_unattended(monkeypatch, tmp_path
     out = io.StringIO()
     claude_code._out_of_time({"hook_event_name": "PreToolUse", "cwd": str(tmp_path)}, out)
     assert json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"] == decision
+
+
+def test_without_signals_a_late_finish_waits_for_the_timers_answer():
+    """Windows: the block ends while the timer is still answering. It must not go on to answer too."""
+    code = ("import signal, sys, time\n"
+            "del signal.setitimer\n"
+            "from roguestop.watchdog import deadline\n"
+            "def give_up():\n"
+            "    time.sleep(0.5); print('timer', flush=True); return 0\n"
+            "with deadline(give_up):\n"
+            "    time.sleep(0.2)\n"
+            "print('block', flush=True)\n")
+    env = {**os.environ, "ROGUESTOP_DEADLINE": "0.05", "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+    assert done.stdout.split() == ["timer"]

@@ -57,10 +57,19 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
     else:       # Windows
-        timer = threading.Timer(limit, fire)
+        # Only one of the two may answer. Whoever takes this first does: once the timer has it, the block
+        # that finishes late waits here until the process ends, so it can't cut that answer off or add to it.
+        answering = threading.Lock()
+
+        def late() -> None:
+            if answering.acquire(blocking=False):
+                fire()
+
+        timer = threading.Timer(limit, late)
         timer.daemon = True
         timer.start()
         try:
             yield
         finally:
             timer.cancel()
+            answering.acquire()
