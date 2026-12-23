@@ -78,7 +78,7 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
         node = env.funcs[raw]
         sh.uncalled.pop(id(node), None)
         saved = env.args, env.calls
-        env.args, env.calls = [raw] + args, env.calls + 1
+        env.args, env.calls = (saved[0][:1] if saved[0] else ["bash"]) + args, env.calls + 1      # $0 stays the shell's
         try:
             return sh.seq(node.blocks[0], env, stdin)
         finally:
@@ -1154,7 +1154,7 @@ def awk(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     for a in args:
-        if m := re.search(r"s(\W)(?:\\.|(?!\1).)*\1((?:\\.|(?!\1).)*)\1[gIp\d]*e", plain(a)):
+        if m := re.search(r"s([^\w\\\n])(?:\\.|(?!\1)[^\\\n]|\\(?=\1))*\1((?:\\.|(?!\1)[^\\\n]|\\(?=\1))*)\1[gIp\d]*e", plain(a)):
             sh.text(m.group(2), env.fork(), lenient=True)
         if m := re.search(r"(?:^|[;{\d$/])\s*e\s+(\S.*)", plain(a)):
             sh.text(m.group(1), env.fork(), lenient=True)

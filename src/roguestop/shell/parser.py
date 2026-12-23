@@ -95,7 +95,7 @@ def ansi_c(text: str) -> str:
             return chr(code) if code < 0x110000 else "?"
         if e[0] in "01234567":
             return chr(int(e, 8) & 0xFF)
-        if e[0] == "c":
+        if e[0] == "c" and len(e) > 1:
             return chr(ord(e[1]) & 0x1F)
         return _ESC.get(e, e if e in "\\'\"?" else "\\" + e)
     return _ANSI.sub(sub, text)

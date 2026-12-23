@@ -22,7 +22,8 @@ from ..engine import Engine
 from ..models import Decision, ToolCall, Verdict
 from ..policy import load as load_policy
 from ..state import FileStateStore
-from ..textio import read_json, write_json  # noqa: F401  (used by the adapters)
+from ..textio import read_event, read_json, write_json  # noqa: F401  (used by the adapters)
+from ..watchdog import MESSAGE, deadline, monitoring, note_mode, unchecked
 from .normalize import call_cwd, normalize
 
 PRE, POST, PROMPT, SKIP = "pre", "post", "prompt", "skip"
@@ -73,6 +74,7 @@ class HookAdapter:
     notice_field = ""
     #: Shown by `roguestop install`: anything the user must still do by hand.
     post_install_note = ""
+    _event: "HookEvent | None" = None      # the event being handled, parsed once
 
     def parse(self, event: dict[str, Any]) -> HookEvent:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -113,11 +115,12 @@ class HookAdapter:
 
     # -- dispatch ------------------------------------------------------------
     def handle(self, event: dict[str, Any], engine: Engine | None = None) -> HookReply:
-        ev = self.parse(event)
+        ev = self._event = self.parse(event)
         if ev.kind == SKIP:
             return self.reply_skip(ev)
         cwd = ev.call.cwd if ev.call else event.get("cwd")
         engine = engine or default_engine(cwd)
+        note_mode(engine.policy.mode)
         if ev.kind == PROMPT:
             problems = engine.observe_user(ev.call.session_id if ev.call else "default", ev.prompt)
             return self.notice(self.reply_prompt(ev), engine.policy.warnings + problems)
@@ -128,16 +131,29 @@ class HookAdapter:
 
     def run(self, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, stderr: TextIO = sys.stderr) -> int:
         try:
-            event = json.load(stdin)
-            reply = self.handle(event)
+            event = read_event(stdin)
+            self._event = None
+            with deadline(lambda: self._write(self._out_of_time(event), stdout, stderr)):
+                reply = self.handle(event)
         except Exception as exc:  # never break the user's agent because of us
             reply = self.notice(self.reply_error(exc), [f"it failed and let this call through unchecked ({exc})"])
+        return self._write(reply, stdout, stderr)
+
+    def _write(self, reply: HookReply, stdout: TextIO, stderr: TextIO) -> int:
         if reply.stderr:
-            print(reply.stderr, file=stderr)
+            print(reply.stderr, file=stderr, flush=True)
         if reply.stdout is not None:
             json.dump(reply.stdout, stdout)
             stdout.write("\n")
+            stdout.flush()
         return reply.exit_code
+
+    def _out_of_time(self, event: dict[str, Any]) -> HookReply:
+        """Too slow to finish: ask before a call, and say so after one or after a prompt. Loads nothing."""
+        ev = self._event or self.parse(event)
+        if ev.kind == PRE and not monitoring():
+            return self.reply_pre(unchecked(), ev)
+        return self.notice(HookReply(), [MESSAGE.lower()])
 
 
 def default_engine(cwd: str | None) -> Engine:

@@ -34,7 +34,7 @@ TOKENS = (
 )
 _SECRETS = re.compile(
     rf"({TOKENS}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*")     # bounded: "eyJ-eyJ-..." was quadratic
 _SECRET_WORD = r"(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)"
 # PGPASSWORD=x, AWS_SECRET_ACCESS_KEY=x, --password x, "api_key": "x". A value that is a variable ($X) is not a secret.
 _ASSIGNED = re.compile(
@@ -47,6 +47,7 @@ _MASK = "***REDACTED***"
 _MAX_FIELD = 4000
 _MAX_ARGS = 24_000        # characters of JSON; longer arguments are cut to a preview
 _LOCK_WAIT = 2.0          # seconds; a stuck lock must not hold up the agent
+_MAX_TAIL = 4 << 20       # how far back to look for the last record; none is this long
 
 
 def home() -> Path:
@@ -83,7 +84,7 @@ def ensure_home(path: Path) -> None:
 
 def _private(path: Path, flags: int) -> int:
     """Open a file for writing so that only the user can read it, tightening one made by an older version."""
-    fd = os.open(path, flags | os.O_CREAT, 0o600)
+    fd = os.open(path, flags | os.O_CREAT | getattr(os, "O_NONBLOCK", 0), 0o600)      # a pipe here must not hang the hook
     try:
         if os.name == "posix" and stat.S_IMODE(os.fstat(fd).st_mode) & 0o077:
             os.fchmod(fd, 0o600)
@@ -179,17 +180,20 @@ class AuditLog:
         """(hash of the last readable record, does the file end in a finished line)."""
         if not self.path.exists() or self.path.stat().st_size == 0:
             return GENESIS, True
+        if not self.path.is_file():
+            raise OSError(f"{self.path} is not a file")
         with open(self.path, "rb") as fh:
             pos = fh.seek(0, os.SEEK_END)
-            tail, ended = b"", None
-            while pos:
-                step = min(pos, max(65536, len(tail)))      # doubles, so a long record is still found quickly
+            end, held, ended = pos, b"", None       # `held`: the start of a line whose beginning is not read yet
+            while pos and end - pos < _MAX_TAIL:
+                step = min(pos, max(65536, len(held)))      # doubles, so a long record is still found quickly
                 pos = fh.seek(pos - step)
-                tail = fh.read(step) + tail
-                ended = tail.endswith(b"\n") if ended is None else ended
-                lines = tail.split(b"\n")
-                for line in reversed(lines if not pos else lines[1:]):
-                    if line.strip() and (rec := _parse(line)):
+                chunk = fh.read(step)
+                ended = chunk.endswith(b"\n") if ended is None else ended
+                lines = (chunk + held).split(b"\n")
+                held = lines.pop(0) if pos else b""
+                for line in reversed(lines):
+                    if line.lstrip().startswith(b"{") and (rec := _parse(line)):
                         return rec["hash"], bool(ended)
         return GENESIS, bool(ended)
 

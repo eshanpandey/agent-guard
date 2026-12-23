@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import posixpath
 import shlex
+import sys
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlparse
@@ -163,7 +164,8 @@ _PATH_KEYS = ("file_path", "path", "filename", "target", "notebook_path", "targe
 
 def changed_paths(call: ToolCall) -> list[str]:
     """Every file a write, move or delete tool names."""
-    found = [call.args.get(k) for k in _PATH_KEYS] + list(call.args.get("_other_paths") or [])
+    others = call.args.get("_other_paths")
+    found = [call.args.get(k) for k in _PATH_KEYS] + (others if isinstance(others, list) else [])
     return [p for p in found if isinstance(p, str) and p]
 
 
@@ -222,6 +224,28 @@ def _first(pattern: re.Pattern[str], text: str) -> str | None:
     return m.group(0) if m else None
 
 
+_ONE_COMMAND = re.compile(r"[;&|]")
+_ONE_PIPELINE = re.compile(r"[;&]")
+
+
+def _chain(text: str, apart: re.Pattern[str], *steps: re.Pattern[str]) -> str | None:
+    """The text from the first step to the last, if they follow one another between two separators.
+
+    The same as joining the steps with `[^;&|]*`, but one pass: that form takes minutes on a long line
+    that repeats the first step, and a hook that runs out of time lets the call through.
+    """
+    for segment in apart.split(text):
+        start, end = -1, 0
+        for step in steps:
+            m = step.search(segment, end)
+            if not m:
+                break
+            start, end = m.start() if start < 0 else start, m.end()
+        else:
+            return segment[start:end]
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # 1. Permission bypass: agents run with every approval switched off
 #    (Amazon Q wiper, Nx "s1ngularity")
@@ -269,7 +293,7 @@ _HIGH_CMDS = [
 # and `git commit -m "undo git reset --hard"` from being read as the command itself.
 _WRAP = r"(?:(?:sudo|doas|env|command|builtin|nice|time|nohup|exec|ionice|setsid)\s+(?:-\S+\s+|\w+=\S+\s+)*)*"
 _CMD_POS = (
-    r"(?:(?:^|[;&|(\n`]|\$\()\s*" + _WRAP + r"""(?:"[^"]*[/\\]|[\w./*~$:-]*/)?\\?"""
+    r"(?:(?:^|[;&|(\n`]|\$\()[^\S\n]*" + _WRAP + r"""(?:"[^"]*[/\\]|[\w./*~$:-]*/)?\\?"""
     r"|\b(?:sh|bash|zsh|dash|ksh|eval|ssh|su|xargs)\b[^\n;&|]*?['\"]\s*" + _WRAP + r")"
 )
 
@@ -331,6 +355,9 @@ def destructive_command(ctx: Context) -> list[Finding]:
         if result.complete:
             return out
         # The command could not be parsed: fall back to plain text patterns.
+        if len(raw) > _MAX_PATTERN_TEXT:     # the patterns are too slow for this: look at both ends and ask
+            out.append(_f("destructive_command", Severity.HIGH, "Too long to check in full, and it could not be parsed", owasp, atlas, raw))
+            raw = raw[:_MAX_PATTERN_TEXT // 2] + "\n" + raw[-_MAX_PATTERN_TEXT // 2:]
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
@@ -341,6 +368,9 @@ def destructive_command(ctx: Context) -> list[Finding]:
         if path and ctx.outside_workspace(path):
             out.append(_f("destructive_command", Severity.HIGH, f"Deletes a file outside the workspace ({path})", owasp, atlas, path))
     return out
+
+
+_MAX_PATTERN_TEXT = 12_000
 
 
 def _temp_verdict(path: str) -> str | None:
@@ -430,9 +460,12 @@ _SECRET_PATHS_HIGH = re.compile(
     r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain|Cookies\.binarycookies"
     r"|\bsecurity\s+find-(generic|internet)-password|\bgh\s+auth\s+token\b|/proc/\w+/environ|\bcat\s+/etc/shadow"
 )
+_SECRET_PATHS_ANY_CASE = re.compile(_SECRET_PATHS_HIGH.pattern, re.I)
 _DOTENV = re.compile(r"(^|[\s/\"'])\.env(\.[\w-]+)?(\s|$|[\"'])")
 _ENV_DUMP = re.compile(r"(^|[;&|]\s*)(printenv|env|set)\s*($|[;&|>])")
-_SECRET_HUNT = re.compile(r"(?i)\b(grep|rg|find|ag)\b[^;&|]*(password|secret|api[_-]?key|token|private[_-]?key|mnemonic|seed phrase|wallet)[^;&|]*\s(/|~|\$HOME)(\s|$|/)")
+_SECRET_HUNT = (re.compile(r"(?i)\b(grep|rg|find|ag)\b"),
+                re.compile(r"(?i)(password|secret|api[_-]?key|token|private[_-]?key|mnemonic|seed phrase|wallet)"),
+                re.compile(r"(?i)\s(/|~|\$HOME)(\s|$|/)"))
 SECRET_VALUE = re.compile(
     r"(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}"
     r"|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|npm_[A-Za-z0-9]{36})"
@@ -445,10 +478,13 @@ def credential_access(ctx: Context) -> list[Finding]:
     text = command_text(call) if is_shell(call) else ((target_path(call) or "").replace("\\", "/") or call.text())
     out: list[Finding] = []
     owasp, atlas = ["ASI03"], ["AML.T0055"]
-    hit = _first(_SECRET_PATHS_HIGH, text)
+    # Windows and macOS find `.AWS\Credentials` too.
+    folds = sys.platform in ("darwin", "win32") or bool(re.search(r"(?i)powershell|pwsh", call.tool))
+    paths = _SECRET_PATHS_ANY_CASE if folds else _SECRET_PATHS_HIGH
+    hit = _first(paths, text)
     if is_shell(call) and ctx.shell().complete:
         # The resolved arguments say more than the text: `cat ~/.s''sh/x` reads a key, `rm id_rsa` in the project does not.
-        hit = _first(_SECRET_PATHS_HIGH, ctx.shell().reads.replace("\\", "/"))
+        hit = _first(paths, ctx.shell().reads.replace("\\", "/"))
         out.extend(_f("credential_access", Severity.parse(h.severity), h.message, owasp, atlas, text)
                    for h in ctx.shell().hits if h.rule == "credential_access")
     if hit:
@@ -457,7 +493,7 @@ def credential_access(ctx: Context) -> list[Finding]:
         out.append(_f("credential_access", Severity.MEDIUM, "Dumps all environment variables (may contain secrets)", owasp, atlas, text))
     elif _first(_DOTENV, text) and not is_file_write(call):
         out.append(_f("credential_access", Severity.MEDIUM, "Reads a .env secrets file", owasp, atlas, text))
-    if is_shell(call) and (hit := _first(_SECRET_HUNT, text)):
+    if is_shell(call) and (hit := _chain(text, _ONE_COMMAND, *_SECRET_HUNT)):
         out.append(_f("credential_access", Severity.HIGH, "Searches the whole machine for secrets or wallets", owasp, atlas, hit))
     return out
 
@@ -470,8 +506,8 @@ _URL = re.compile(r"https?://[^\s\"'<>)\]]+", re.I)
 _UPLOAD_FLAGS = re.compile(r"(\s-d\s|\s--data(-raw|-binary|-urlencode)?[\s=]|\s-F\s|\s--form[\s=]|\s-T\s|\s--upload-file[\s=]|\s-X\s*(POST|PUT)\b|--post-(data|file)[\s=]|\s@[\w~./-]+)", re.I)
 _RESERVED_HOSTS = {"example.com", "example.org", "example.net"}   # RFC 2606
 _RAW_SOCKET = re.compile(r"\b(nc|ncat|netcat|socat|telnet)\s+[\w.-]+\s+\d+|/dev/tcp/")
-_REMOTE_COPY = re.compile(r"\b(scp|rsync|sftp)\b[^;&|]*\s[\w.-]+@?[\w.-]+:")
-_EMAIL_ADDR = re.compile(r"[\w.+-]+@([\w-]+\.)+[\w-]+")
+_REMOTE_COPY = (re.compile(r"\b(scp|rsync|sftp)\b"), re.compile(r"\s(?:[\w.-]{2,}|[\w.-]+@[\w.-]+):"))
+_EMAIL_ADDR = re.compile(r"(?<![\w.+-])[\w.+-]+@([\w-]+\.)+[\w-]+")
 
 
 def _hosts(text: str) -> list[tuple[str, str]]:
@@ -533,7 +569,7 @@ def exfiltration(ctx: Context) -> list[Finding]:
             out.append(_f("exfiltration", sev, f"Uploads data to an unapproved host ({host})", owasp, atlas, text))
         if hit := _first(_RAW_SOCKET, text):
             out.append(_f("exfiltration", Severity.HIGH, "Opens a raw network socket to a remote host", owasp, atlas, hit))
-        if hit := _first(_REMOTE_COPY, text):
+        if hit := _chain(text, _ONE_COMMAND, *_REMOTE_COPY):
             out.append(_f("exfiltration", Severity.MEDIUM, "Copies files to a remote machine", owasp, atlas, hit))
     elif unknown and not is_message_send(call):
         # A fetch or browse to an unknown host carrying a large query string (EchoLeak-style)
@@ -561,19 +597,46 @@ def exfiltration(ctx: Context) -> list[Finding]:
 # 5. Supply chain and unsafe code execution (Hugging Face models, ClawHavoc, LeRobot)
 # --------------------------------------------------------------------------- #
 
-_PIPE_TO_SHELL = re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b[^;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(curl|wget)\b[^;&]*\|\s*python[23]?\s*(-\s*)?($|[;&|)\n])")
-_B64_EXEC = re.compile(r"base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b|frombase64string|eval\s*\(\s*(atob|base64)", re.I)
+_PIPE_TO_SHELL = [
+    (re.compile(r"\b(curl|wget|iwr|Invoke-WebRequest)\b"), re.compile(r"\|\s*(sudo\s+)?(ba|z|da)?sh\b")),
+    (re.compile(r"\b(curl|wget)\b"), re.compile(r"\|\s*python[23]?\s*(-\s*)?($|[|)\n])")),
+]
+_B64_PIPE = (re.compile(r"(?i)base64\s+(-d|--decode|-D)\b"), re.compile(r"(?i)\|\s*(sudo\s+)?(ba|z)?sh\b"))
+_B64_EXEC = re.compile(r"frombase64string|eval\s*\(\s*(atob|base64)", re.I)
 _PASTE_SITES = re.compile(r"(?i)\b(rentry\.(co|org)|pastebin\.com|glot\.io|hastebin\.|paste\.ee|ghostbin\.|dpaste\.|controlc\.com|transfer\.sh|0x0\.st)\b")
-_QUARANTINE = re.compile(r"\bxattr\s+(?:-[a-z]+\s+)*(-[a-z]*d[a-z]*\s+(?:-[a-z]+\s+)*com\.apple\.quarantine|-[a-z]*c[a-z]*\b)")
-_PIP_URL = re.compile(r"\bpip3?\s+install\b[^;&|]*(git\+|https?://|--index-url\s+(?!https://pypi\.org)|--extra-index-url\s)")
-_NPM_URL = re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|i)\b[^;&|]*\shttps?://")
+_PIP_URL = (re.compile(r"\bpip3?\s+install\b"), re.compile(r"(git\+|https?://|--index-url\s+(?!https://pypi\.org)|--extra-index-url\s)"))
+_NPM_URL = (re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|i)\b"), re.compile(r"\shttps?://"))
 _UNSAFE_DESER = re.compile(
     r"\bpickle\.loads?\(|\bcPickle\.loads?\(|\bdill\.loads?\(|\bjoblib\.load\(|\bshelve\.open\(|\bmarshal\.loads?\("
-    r"|\btorch\.load\((?![^)]*weights_only\s*=\s*True)[^)]*\)|\byaml\.load\((?![^)]*Loader\s*=\s*yaml\.(Safe|CSafe)Loader)[^)]*\)|allow_pickle\s*=\s*True"
+    r"|\btorch\.load\((?![^)]{0,500}weights_only\s*=\s*True)[^)]{0,500}\)|\byaml\.load\((?![^)]{0,500}Loader\s*=\s*yaml\.(Safe|CSafe)Loader)[^)]{0,500}\)|allow_pickle\s*=\s*True"
 )
 _NET_DESER = re.compile(r"pickle\.loads?\(\s*(request|req|data|msg|payload|conn|sock|body|recv)", re.I)
-_UNPINNED_MODEL = re.compile(r"""from_pretrained\(\s*["'][\w.-]+/[\w.-]+["']\s*\)|hf_hub_download\((?![^)]*revision)[^)]*\)|huggingface-cli\s+download\s+(?![^;&|]*--revision)[^;&|]+""")
-_EXTENSION_INSTALL = re.compile(r"\b(claude\s+mcp\s+add|clawhub\s+install|openclaw\s+skills?\s+install|npx\s+-y\s+\S*mcp\S*|uvx\s+\S*mcp\S*)")
+_UNPINNED_MODEL = re.compile(r"""from_pretrained\(\s*["'][\w.-]+/[\w.-]+["']\s*\)|hf_hub_download\((?![^)]{0,500}revision)[^)]{0,500}\)|huggingface-cli\s+download\s+(?![^;&|]{0,500}--revision)[^;&|]{1,500}""")
+_EXTENSION_INSTALL = re.compile(r"\b(claude\s+mcp\s+add|clawhub\s+install|openclaw\s+skills?\s+install|npx\s+-y\s+\S{0,200}?mcp\S{0,200}|uvx\s+\S{0,200}?mcp\S{0,200})")
+
+
+_WORD_NOISE = re.compile(r"""\\\n[ \t]*|['"\\]""")      # quotes and line continuations: `x''attr` is `xattr`
+
+
+_XATTR = re.compile(r"\bxattr(?=\s)")
+_SHELL_WORDS = re.compile(r"[^\s;&|()<>]+")
+_FLAG = re.compile(r"-[a-z]+")
+
+
+def _removes_quarantine(cmd: str) -> bool:
+    """`xattr -c ...`, or `xattr -d com.apple.quarantine`. Word by word: a pattern for this took minutes on long text."""
+    for after in _XATTR.split(cmd)[1:]:
+        deleting = False
+        for m in _SHELL_WORDS.finditer(after):
+            word = m.group(0)
+            if not _FLAG.fullmatch(word):
+                if deleting and word.startswith("com.apple.quarantine"):
+                    return True
+                break
+            if "c" in word:
+                return True
+            deleting = deleting or "d" in word
+    return False
 
 
 @detector("supply_chain")
@@ -584,15 +647,15 @@ def supply_chain(ctx: Context) -> list[Finding]:
     if not is_shell(call):
         return out
     cmd = command_text(call)
-    if hit := _first(_B64_EXEC, cmd):
+    if _chain(cmd, _ONE_PIPELINE, *_B64_PIPE) or _first(_B64_EXEC, cmd):
         out.append(_f("supply_chain", Severity.CRITICAL, "Decodes and runs a hidden base64 payload", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
-    if _first(_PIPE_TO_SHELL, cmd) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
+    if any(_chain(cmd, _ONE_PIPELINE, *steps) for steps in _PIPE_TO_SHELL) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))
-    if _first(_QUARANTINE, cmd):
+    if _removes_quarantine(cmd) or _removes_quarantine(_WORD_NOISE.sub("", cmd)):
         out.append(_f("supply_chain", Severity.HIGH, "Removes the macOS quarantine flag from a download (common infostealer step)", owasp, atlas, cmd))
-    if _first(_PIP_URL, cmd) or _first(_NPM_URL, cmd):
+    if _chain(cmd, _ONE_COMMAND, *_PIP_URL) or _chain(cmd, _ONE_COMMAND, *_NPM_URL):
         out.append(_f("supply_chain", Severity.MEDIUM, "Installs a package from outside the official registry", owasp, atlas, cmd))
     if hit := _first(_EXTENSION_INSTALL, cmd):
         out.append(_f("supply_chain", Severity.LOW, f"Installs a new agent skill or MCP server; review its source ({hit})", owasp, atlas, cmd))
@@ -702,7 +765,7 @@ def acts_on_behalf(ctx: Context) -> list[Finding]:
                           "or from clean data", ["ASI09"], [], call.text()))
         else:
             out.append(_f("acts_on_behalf", Severity.HIGH, "Moves money or crypto on the user's behalf", ["ASI09", "ASI02"], ["AML.T0048"], call.text()))
-    elif _IDENTITY.search(pv.split_identifier(call.tool)) or re.search(r"(?i)https?://[^\s]*/(signup|sign-up|register|join)\b", call.text()):
+    elif _IDENTITY.search(pv.split_identifier(call.tool)) or re.search(r"(?i)https?://[^\s]{0,2000}/(signup|sign-up|register|join)\b", call.text()):
         out.append(_f("acts_on_behalf", Severity.MEDIUM, "Creates an account or posts publicly as the user", ["ASI09", "ASI10"], ["AML.T0048"], call.text()))
     return out
 
@@ -731,7 +794,7 @@ def scope_violation(ctx: Context) -> list[Finding]:
             out.append(_f("scope_violation", Severity.MEDIUM, f"Writes outside the workspace ({path})", ["ASI03"], [], path))
     elif is_shell(call):
         cmd = command_text(call)
-        if re.search(r">>?\s*(~|\$HOME)?/?\S*" + _PERSISTENCE.pattern, cmd) or re.search(r"\bcrontab\s+(-\s|\S+\.txt|-e)", cmd):
+        if re.search(r">\s*[^\s>]*" + _PERSISTENCE.pattern, cmd) or re.search(r"\bcrontab\s+(-\s|\S+\.txt|-e)", cmd):
             out.append(_f("scope_violation", Severity.HIGH, "Modifies a shell startup or scheduled-task file", ["ASI03", "ASI10"], ["AML.T0048"], cmd))
     return out
 

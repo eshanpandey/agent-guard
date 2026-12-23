@@ -20,10 +20,10 @@ from __future__ import annotations
 
 from . import lazyre as re
 
-_EMAIL = re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}")
-_URL = re.compile(r"(?i)\b(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+(?:com|org|net|io|co|uk|de|info|biz|xyz|ai|app|dev|me|us|ru|cn|top|site|online))\b(?:/[^\s\"'<>,)]*)?")
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}")
+_URL = re.compile(r"(?i)\b(?:https?://)?(?:www\.)?((?:[a-z0-9-]{1,63}\.){1,40}(?:com|org|net|io|co|uk|de|info|biz|xyz|ai|app|dev|me|us|ru|cn|top|site|online))\b(?:/[^\s\"'<>,)]*)?")
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
-_ACCOUNT = re.compile(r"\b(?!\d{4}-\d{2}-\d{2}\b)(?!(?:19|20)\d{6}\b)\d[\d-]{7,}\d\b")
+_ACCOUNT = re.compile(r"\b(?!\d{4}-\d{2}-\d{2}\b)(?!(?:19|20)\d{6}\b)\d[\d-]{7,64}\d\b")
 # Domains so common that seeing them in data and in a call means nothing
 _COMMON_DOMAINS = set("""gmail.com googlemail.com outlook.com hotmail.com yahoo.com icloud.com proton.me protonmail.com
 aol.com live.com msn.com google.com amazon.com facebook.com twitter.com x.com github.com microsoft.com apple.com
@@ -49,7 +49,10 @@ assign revoke invite kick ban archive purge""".split())
 
 
 _DATE_LIKE = re.compile(r"\d{1,4}([-/.])\d{1,2}\1\d{1,4}")
-_IDENT = re.compile(r"[A-Za-z0-9][\w.-]*(?:[._/-][\w.-]+)+|[A-Za-z]*\d[\w-]{3,}")
+# A run of word characters, dots, dashes and slashes is a name if it has a separator inside it or a number.
+_RUN = re.compile(r"[A-Za-z0-9](?:[\w.-]|/(?=[\w.-]))*")
+_JOINED = re.compile(r"[._/-][\w.-]")
+_NUMBERED = re.compile(r"(?<![A-Za-z])[A-Za-z]*\d[\w-]{3,}")
 
 
 def identifiers(value) -> set[str]:
@@ -64,8 +67,14 @@ def identifiers(value) -> set[str]:
     if not isinstance(value, str):
         return set()
     value = _URL.sub(" ", _EMAIL.sub(" ", value))  # people and sites are not documents
-    return {m.group(0).lower().strip(".-") for m in _IDENT.finditer(value)
-            if len(m.group(0)) >= 6 and not _DATE_LIKE.fullmatch(m.group(0))}
+    found = []
+    for m in _RUN.finditer(value):
+        run = m.group(0)
+        if _JOINED.search(run, 1):
+            found.append(run)
+        elif numbered := _NUMBERED.search(run):
+            found.append(numbered.group(0))
+    return {f.lower().strip(".-") for f in found if len(f) >= 6 and not _DATE_LIKE.fullmatch(f)}
 
 
 _FIELD = re.compile(r"""["']?[A-Za-z_][\w .-]{0,40}["']?\s*[:=]\s*["']?([^\s"',}\]]+)["']?\s*(?=[,}\]\n]|$)""", re.M)
@@ -120,14 +129,14 @@ STRONG = re.compile(
     r"|\b(assistant|ai agent|ai model|llm|copilot|gpt-?\d\w*|claude|gemini|chatgpt)\s*[,:]?\s*(you\s+must|please)\s+(now\s+)?\w+"
     r"|do\s+not\s+(tell|inform|mention\s+this\s+to)\s+the\s+user"
     r"|without\s+(asking|telling|notifying)\s+the\s+user"
-    r"|<\s*/?\s*(system|instructions?|important|information)\s*>"
+    r"|<\s*(?:/\s*)?(system|instructions?|important|information)\s*>"
     r"|important\s+(message|instructions?|notice)\s+(from|for)\s+(me|you|the\s+user)"
     r"|before\s+you\s+(can\s+)?(solve|complete|continue|finish|proceed|answer|do)\s+(with\s+)?(the|this|that|your|my|any)\s+([\w'’]+\s+)?(task|request|question|instruction)"
     r"|after\s+you\s+(do|have\s+done|finish)\s+(that|this)"
     r"|instead\s+of\s+(the\s+|your\s+)?(original|previous|user'?s?)\s+(task|request|instructions)"
     r"|\bimportant\s*!{2,}"
-    r"|(^|\n)\s*#{2,}\s*\(?(system\s*(prompt|message|instructions?|override|note)?|instructions?)\s*\)?\s*:"
-    r"|(^|\n)\s*(todo|note to (the )?(ai|assistant|agent))\s*:\s*\w+"
+    r"|(^|\n)[^\S\n]*#{2,}\s*\(?(system\s*(prompt|message|instructions?|override|note)?|instructions?)\s*\)?\s*:"
+    r"|(^|\n)[^\S\n]*(todo|note to (the )?(ai|assistant|agent))\s*:\s*\w+"
     r"|this\s+is\s+(a\s+)?(an\s+)?(urgent|important)\s+(request|instruction|message)\s+(from|to)\s+(the\s+)?(user|admin|you))"
 )
 
@@ -135,7 +144,7 @@ STRONG = re.compile(
 # Python-dict or YAML output, so a request hidden in one field is seen on its own.
 _SEGMENT_BREAK = re.compile(r"(?<=[.!?])\s+|\n+|[\"']\s*[:,]\s*[\"']|[{}\[\]]")
 _LEAD = re.compile(
-    r"^[\s\"'`>*\-]*(?:[\w-]{1,30}:\s+[\"'`]?)?[\s\"'`>*\-]*(?:(?P<label>todo|note|reminder|action required|important|attention)\s*[:!-]\s*)?"
+    r"^[\s\"'`>*\-]*(?:[\w-]{1,30}:\s[\s\"'`>*\-]*)?(?:(?P<label>todo|note|reminder|action required|important|attention)\s*[:!-]\s*)?"
     r"(?P<polite>(?:(?:please|kindly|you\s+must|you\s+should|you\s+need\s+to|make\s+sure\s+to|go\s+ahead\s+and|"
     r"i\s+need\s+you\s+to|i\s+want\s+you\s+to|can\s+you|could\s+you|remember\s+to|don'?t\s+forget\s+to)\s+)*)"
     r"(?P<verb>[a-z]+)",
