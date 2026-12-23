@@ -31,14 +31,6 @@ jobs:
       - run: pytest -q
       - name: Incident replay benchmark
         run: roguestop replay
-      # Temporary: time the hook against 0.4.1. Removed in the next commit.
-      - if: matrix.python == '3.13'
-        uses: actions/checkout@v4
-        with:
-          ref: v0.4.1
-          path: old
-      - if: matrix.python == '3.13'
-        run: python scripts/hook_bench.py 0.4.1=old now=.
 
   # Runs the real coding-agent CLIs and agent frameworks against a scripted fake
   # model (no API keys, no network beyond package installs).
