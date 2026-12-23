@@ -965,7 +965,7 @@ INJECTION = re.compile(
 def inspect_result(tool: str, result_text: str) -> list[Finding]:
     out = []
     if m := (INJECTION.search(result_text or "") or pv.STRONG.search(result_text or "")
-              or pv.tagged_request(result_text or "")):
+              or pv.tagged_instruction(result_text or "")):
         out.append(_f("prompt_injection", Severity.MEDIUM,
                       f"Tool output from {tool} contains instructions aimed at the agent",
                       ["ASI01", "ASI06"], ["AML.T0051.001"], m.group(0)))
