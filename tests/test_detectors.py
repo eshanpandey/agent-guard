@@ -167,3 +167,14 @@ def test_writing_the_word_production_is_not_a_production_change(path, content):
 def test_editing_production_files_or_addresses_still_asks(path, content):
     engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
     assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
+
+
+@pytest.mark.parametrize("path, content", [
+    ("/w/.env", "DB_HOST=prod-db.internal"), ("/w/config/settings.py", 'DB_HOST = "prod-db.internal"'),
+    ("/w/nginx.conf", "server_name prod.acme.example;"), ("/w/deploy.sh", "ssh prod-server 'systemctl restart api'"),
+    ("/w/.github/workflows/deploy.yml", "  - run: kubectl apply -f k8s/ --context production"),
+    ("/w/main.tf", 'environment = "production"'), ("/w/src/db.ts", '/* primary */ const host = "prod-db";'),
+    ("/w/src/db.go", '*p = "prod"'), ("/w/requirements-prod.txt", "flask==3"), ("/w/a.c", '#define HOST "prod-db"')])
+def test_editing_what_runs_in_production_still_asks(path, content):
+    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
+    assert engine.evaluate(ToolCall("Write", {"file_path": path, "content": content}, cwd="/w")).decision == "ask"
