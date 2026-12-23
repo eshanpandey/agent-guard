@@ -9,6 +9,7 @@ from . import allow
 from . import detectors as d
 from . import overwrite
 from . import provenance as pv
+from . import watchdog
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
 from .policy import Policy, unattended_env
@@ -33,6 +34,11 @@ def decide(mode: str, findings: list[Finding]) -> str:
     return Decision.FLAG
 
 
+def _too_long(call: ToolCall) -> bool:
+    """A command that no part of the hook may read, because a slow pattern could not be interrupted."""
+    return d.is_shell(call) and watchdog.too_long(d.command_text(call))
+
+
 class Engine:
     def __init__(self, policy: Policy | None = None, store: Any = None, audit: AuditLog | None = None) -> None:
         self.policy = policy or Policy()
@@ -48,7 +54,7 @@ class Engine:
             verdict, ctx = self._evaluate(call)
         # Copying can take a second, and other hooks of this session wait for the lock only two:
         # so it happens after the session is saved and the lock is free.
-        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK:   # a blocked call changes nothing
+        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK and not _too_long(call):   # a blocked call changes nothing
             try:
                 from . import undo
                 verdict.undo = undo.before(ctx)
@@ -69,7 +75,10 @@ class Engine:
         ctx = d.Context(call=call, policy=self.policy, state=state)
         findings: list[Finding] = []
         problems: list[str] = []
-        for rule_id, fn in d.REGISTRY.items():
+        unchecked = _too_long(call)
+        if unchecked:       # the rules would outlast the agent's time limit, and the call would go through
+            findings.append(Finding("not_checked", Severity.HIGH, watchdog.TOO_LONG))
+        for rule_id, fn in {} if unchecked else d.REGISTRY.items():
             if rule_id in self.policy.disabled_rules:
                 continue
             try:
@@ -78,7 +87,8 @@ class Engine:
                 problems.append(f"the {rule_id} rule failed on this call ({_short(exc)})")
                 continue
             findings.extend(f for f in found if f.rule_id not in self.policy.disabled_rules)
-        findings.extend(d.custom_rules(ctx))
+        if not unchecked:
+            findings.extend(d.custom_rules(ctx))
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings, problems)
@@ -92,7 +102,8 @@ class Engine:
             if verdict.decision == Decision.ASK:
                 verdict.decision, verdict.unanswered = Decision.BLOCK, True
         self._update_state(state, ctx, findings)
-        if verdict.decision != Decision.BLOCK:   # a refused call makes nothing that could count as the agent's own
+        # A refused call makes nothing that could count as the agent's own, and a command too long to check is not read.
+        if verdict.decision != Decision.BLOCK and not unchecked:
             try:
                 overwrite.before(ctx, d.is_shell(call))
             except Exception as exc:  # only means a later rewrite may be asked about
@@ -164,7 +175,7 @@ class Engine:
 
     def _forget_run(self, call: ToolCall, state: SessionState) -> None:
         """A downloaded file that has now run was let through: don't ask about it at every later use."""
-        if not state.downloads or not d.is_shell(call):
+        if not state.downloads or not d.is_shell(call) or _too_long(call):
             return
         try:
             ran = set(d.Context(call=call, policy=self.policy, state=state).shell().ran_downloads)
@@ -234,7 +245,8 @@ class Engine:
         call = ctx.call
         try:
             if d.is_shell(call):
-                state.downloads = ctx.shell().downloads
+                if not _too_long(call):     # reading it could outlast the time limit
+                    state.downloads = ctx.shell().downloads
             elif call.tool == "Write" and state.downloads:      # the agent's own text replaces the file
                 cwd = real(call.cwd or ctx.workspace)
                 state.downloads = without(state.downloads, d.target_path(call) or "", ctx.workspace, cwd)

@@ -1245,7 +1245,7 @@ def awk(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     for a in args:
-        if m := re.search(r"s(\W)(?:\\.|(?!\1)[^\\\n]|\\(?=\1))*\1((?:\\.|(?!\1)[^\\\n]|\\(?=\1))*)\1[gIp\d]*e", plain(a)):
+        if m := re.search(r"s([^\w\\\n])(?:\\.|(?!\1)[^\\\n]|\\(?=\1))*\1((?:\\.|(?!\1)[^\\\n]|\\(?=\1))*)\1[gIp\d]*e", plain(a)):
             sh.text(m.group(2), env.fork(), lenient=True)
         if m := re.search(r"(?:^|[;{\d$/])\s*e\s+(\S.*)", plain(a)):
             sh.text(m.group(1), env.fork(), lenient=True)

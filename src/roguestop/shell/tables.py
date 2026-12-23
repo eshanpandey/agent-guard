@@ -152,7 +152,7 @@ RULES = [
     _r(r"pulumi", r" (state delete|stack rm|down|dn)\b", HIGH, "Destroys infrastructure or its state"),
     _r(r"aws", r" s3 rb\b| s3 rm\b.*--recursive| s3 sync\b.*--delete| s3api delete-| (delete|terminate|deregister|purge|destroy|disable|schedule-key-deletion|reset|release)-\S+| ec2 stop-instances\b", HIGH, "Deletes AWS resources"),
     _r(r"aws", r" kms schedule-key-deletion\b", HIGH, "Deletes AWS resources"),
-    _r(r"gcloud", r"^(?! logging read)( -\S+| [\w-]+)* (delete|destroy|remove-iam-policy-binding|disable)\b", HIGH, "Deletes cloud resources"),
+    _r(r"gcloud", r"^(?! logging read)( -\S+| (?!-)[\w-]+)* (delete|destroy|remove-iam-policy-binding|disable)\b", HIGH, "Deletes cloud resources"),
     _r(r"gsutil", r" (rm|rb)\b| rsync\b.* -\w*d", HIGH, "Deletes cloud resources"),
     _r(r"az|azd", r"^( [\w-]+)* (delete|purge|down|delete-batch|remove|cancel|clear|reset|reset-all)\b", HIGH, "Deletes cloud resources"),
     _r(r"bq", r" rm\b", HIGH, "Deletes cloud resources"),

@@ -137,3 +137,18 @@ def test_unattended_in_the_users_policy_holds_when_a_later_file_is_too_slow(monk
         assert str(watchdog.unchecked().decision) == "block"
     finally:
         policy.forget_seen()
+
+
+def test_a_command_too_long_to_check_is_not_read_again_by_undo_or_memory(monkeypatch, tmp_path):
+    from roguestop import watchdog
+    from roguestop.detectors import Context
+
+    work, engine = _engine(monkeypatch, tmp_path)
+    monkeypatch.setattr(watchdog, "_blunt", True)       # as inside a hook on Windows
+
+    def read(self):
+        raise AssertionError("the command was read")
+
+    monkeypatch.setattr(Context, "shell", read)
+    verdict = engine.evaluate(_call(work, "Bash", command="rm -rf data #" + "a" * watchdog.LONGEST_COMMAND))
+    assert str(verdict.decision) == "ask" and verdict.undo is None and not verdict.problems
