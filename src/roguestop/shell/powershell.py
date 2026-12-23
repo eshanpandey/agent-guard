@@ -38,12 +38,19 @@ _CAN_RUN = re.compile(
     r"|\bpython[\d.]*\b(?!\s+-m\s+json\.tool\b)|-outf\w*|\.invoke|::"
     r"|(?:^|[;\n|{(=])[ \t]*[&.][ \t]*[$('\"{]"
     r"|>(?!\s*(?:\$null\b|&\d))"
+    r"|-(?:outv\w*|ov|pv|pipelinev\w*)\b"         # keeps the value in another variable
+)
+# Every stage of the pipe has to be one that only shows or reshapes text. A script block, a backtick or a
+# variable in a stage's arguments is not looked into, and a pipe that carries on at the next line isn't excused.
+_DISPLAY = (
+    r"(?:select-string|sls|select-object|select|convertfrom-json|convertto-json|format-list|format-table"
+    r"|fl|ft|out-host|out-string|measure-object|python[\d.]*[ \t]+-m[ \t]+json\.tool)(?![\w.\\/-])"
 )
 _SHOWN = re.compile(
     r"(?i)\$\{?[\w:]+\}?(?:\.\w+\b(?!\())*"
     r"(?:\.Substring\((?:\s|\d|,|\$\w+(?:\.\w+)*\.Length\b|\[Math\]::Min\b|[()])*\))?"
-    r"[ \t]*(?=$|[;\r\n}]|\|\s*(?:select-string|sls|select-object|select|convertfrom-json|convertto-json|format-list|format-table"
-    r"|fl|ft|out-host|out-string|measure-object|python[\d.]*[ \t]+-m[ \t]+json\.tool)(?![\w-]))"
+    r"(?:[ \t]*\|[ \t]*" + _DISPLAY + r"""(?:[^|;&\r\n{}()`$'"]|'[^'\r\n]*'|"[^"\r\n$`]*")*)*"""
+    r"[ \t]*(?=$|;|\r?\n(?![\s]*[|#<)}]))"
 )
 # `"$($r.Length)"` reads a property; written as a command it would look like running what `$r` holds.
 _PROPERTY = re.compile(r"\$\(\s*(\$\{?[\w:]+\}?(?:\.\w+)+)\s*\)")
@@ -145,7 +152,9 @@ def flatten(s: str, depth: int = 0) -> str:
     phrases: set[str] = set()       # variables that hold one text with spaces in it: PowerShell never splits those into words
     i, start, first = 0, True, ""
     # `[Math]::Min` only picks a number. Inside a block or bracket (depth > 0) the whole command isn't in view.
-    quiet = depth == 0 and "$" in s and not _CAN_RUN.search(s.replace("[Math]::Min", ""))
+    quiet = (depth == 0 and "$" in s and not _CAN_RUN.search(s.replace("[Math]::Min", ""))
+             # Nor with a script block or a bracket left open over lines: what happens to its output is further on.
+             and "{" not in s.replace("${", "") and all(x.count("(") == x.count(")") for x in s.split("\n")))
     looks = 2_000_000       # characters to cross looking for closing brackets: an unclosed one crosses the whole text
     while i < len(s):
         c = s[i]
