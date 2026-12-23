@@ -121,6 +121,7 @@ class Shell:
         self.absent: frozenset[str] = frozenset()       # files that do not exist whenever this part runs
         self.git_answers: dict[tuple, list | None] = {}
         self.asked: set[str] = set()        # files already asked about by `env_lost`
+        self.over: list[tuple[str, str]] = []   # (folder, file) whose old content a command would replace
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
         self.changes: list[tuple] = []      # deletes and overwrites seen, for `roguestop undo` to copy first
@@ -358,10 +359,24 @@ class Shell:
                     self.hit("high", f"{how} {posixpath.basename(name)}, and git can't bring back {what}", checked=True)
                     return
 
+    def overwrites(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = ()) -> None:
+        """Remember that the old content of `target` would be replaced (see precious.py)."""
+        if env.remote or unknown(target):
+            return
+        for cwd in env.cwds:
+            full = self.paths.resolve(plain(target), cwd)
+            if not full or full in self.absent or len(self.over) >= 200:     # `[ -f x ] || cp y x`
+                continue
+            names = [full]
+            if sources and os.path.isdir(real(full)):
+                names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
+            self.over.extend((cwd, name) for name in names)
+
     def write(self, target: str, env: Env, append: bool = False, edits: bool = False,
               sources: tuple[str, ...] | list[str] = ()) -> None:
         """`edits`: the program changes the file in place. `sources`: what `cp` puts there."""
         if not append and not edits:
+            self.overwrites(target, env, sources)
             self.env_lost(target, env, sources)
         if not append:      # appending loses nothing
             self.note("write", env, self.paths.posix(target))
@@ -693,12 +708,13 @@ class Shell:
     def trial(self, fields: list[str], env: Env, stdin: str) -> list[Hit]:
         """What running this would report, without reporting it."""
         kept, self.hits = self.hits, []
-        asked = set(self.asked)
+        asked, changes, over = set(self.asked), len(self.changes), len(self.over)
         try:
             self.run(fields, env.fork(), stdin)
             return self.hits
         finally:
             self.hits, self.asked = kept, asked
+            del self.changes[changes:], self.over[over:]
 
     # -- files that hold code -------------------------------------------------------------
     def load(self, name: str, env: Env) -> tuple[str, bool] | None:

@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from . import lazyre as re
 from . import overwrite
+from . import precious
 from . import provenance as pv
 from .big_deletes import big_delete
 from .embedded import embedded_scripts
@@ -360,6 +361,8 @@ def destructive_command(ctx: Context) -> list[Finding]:
         result = ctx.shell()
         out.extend(_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, raw)
                    for h in result.hits if h.rule == "destructive_command")
+        if not out and (reason := precious.judge(ctx)):
+            out.append(_f("destructive_command", Severity.HIGH, reason, owasp, atlas, raw))
         if result.complete:
             return out
         # The command could not be parsed: fall back to plain text patterns.

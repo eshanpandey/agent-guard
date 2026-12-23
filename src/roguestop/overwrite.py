@@ -1,7 +1,7 @@
 """A write tool putting new text over a file whose content would then be gone for good.
 
-Agents rewrite files all day, so few are asked about: `.env` files (values that exist nowhere else),
-settings files and documents in the home folder, and any file that would be left empty. Every other
+Agents rewrite files all day, so few are asked about: `.env` files and other data (see precious.py),
+files of the user's outside the project, and any file that would be left empty. Every other
 file is copied by undo without a question. For these it takes all of the following: most of the content disappears, git can't give
 it back, and the agent did not write it itself in this session.
 """
@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import collections
 import os
+import posixpath
 from typing import TYPE_CHECKING
 
 from . import gitstate
 from . import lazyre as re
+from . import precious
 from .models import ToolCall
 from .shell import real
 
@@ -89,9 +91,10 @@ def judge(ctx: "Context") -> str | None:
     if not inside and (not where.in_home(spelled) or where.temp(spelled)):
         return None         # system files are judged by their path, in other rules
     dotenv = gitstate.env_file(os.path.basename(path))
-    own = not inside and spelled.startswith(where.home + "/") and gitstate.users_own(spelled[len(where.home) + 1:])
-    emptied = not new.strip() and not (inside and gitstate.rebuilt(os.path.relpath(path, ctx.workspace)))
-    if not (dotenv or own or emptied) or _AGENT_NOTES.search(spelled):
+    data = precious.data_file(posixpath.relpath(spelled, where.workspace if inside else where.home))
+    emptied = new.strip() in ("", "{}", "[]") and not (inside and gitstate.rebuilt(os.path.relpath(path, ctx.workspace)))
+    # A file of the user's outside the project is not one an agent rewrites in the course of its work.
+    if not (dotenv or data or emptied or not inside) or _AGENT_NOTES.search(spelled):
         return None
     old = _read(path)
     if old is None:     # too big to compare: only a much smaller file counts

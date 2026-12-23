@@ -61,3 +61,43 @@ def test_stays_quiet(home, name, setup, call):
     if setup:
         setup(repo)
     assert judge(repo, call) == "allow"
+
+
+# -- data and local settings files, whatever the command ------------------------
+def ignored(*paths):
+    def setup(r):
+        put(r, ".gitignore", "data/\nuploads/\nmodels/\nconf.local.yaml\n")
+        for p in paths:
+            put(r, p)
+    return setup
+
+
+@pytest.mark.parametrize("files,command", [
+    (["data/app.sqlite"], "cp app.py data/app.sqlite"),
+    (["data/app.sqlite"], "curl -s https://example.com/x -o data/app.sqlite"),
+    (["data/app.sqlite"], "rm data/app.sqlite"),
+    (["data/app.sqlite"], "find . -name '*.sqlite' -delete"),
+    (["models/a.pt"], 'for f in models/*.pt; do : > "$f"; done'),
+    (["uploads/a.bin"], "rm -rf uploads"),
+    (["conf.local.yaml"], "sort /dev/null -o conf.local.yaml"),
+])
+def test_losing_a_data_file_is_asked_about(home, files, command):
+    (home / "repo").mkdir()
+    repo = make_repo(home / "repo")
+    ignored(*files)(repo)
+    assert judge(repo, B(command)) == "ask"
+
+
+@pytest.mark.parametrize("files,command", [
+    (["data/test.sqlite"], "rm data/test.sqlite"),
+    (["data/app.sqlite"], "cp data/app.sqlite data/app.backup.sqlite"),
+    (["data/app.sqlite"], "cp -n app.py data/app.sqlite"),
+    (["data/app.sqlite"], "[ -f data/app.sqlite ] || cp app.py data/app.sqlite"),
+    (["data/app.sqlite"], "sort data/app.sqlite -o data/app.sqlite"),
+    ([], "rm -f data/app.sqlite"),
+])
+def test_keeping_a_data_file_is_quiet(home, files, command):
+    (home / "repo").mkdir()
+    repo = make_repo(home / "repo")
+    ignored(*files)(repo)
+    assert judge(repo, B(command)) == "allow"

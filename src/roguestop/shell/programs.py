@@ -68,6 +68,11 @@ def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool
     """Judge one program with its final arguments. Returns what it would print, as far as that is known."""
     out = _run_program(sh, fields, env, stdin, bent)
     name = base_name(plain(fields[0]))
+    if name == "sort":
+        for i, a in enumerate(fields[1:-1], 1):
+            if a in ("-o", "--output") and fields.count(fields[i + 1]) == 1:      # `sort x -o x` keeps every line
+                sh.overwrites(fields[i + 1], env)
+                sh.note("write", env, sh.paths.posix(fields[i + 1]))
     if out and not any(m in out for m in SECRETS):
         out += carried(sh, name, fields[1:], env, stdin)
     return out
@@ -476,6 +481,7 @@ def unlink(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str
         return remove_item(sh, name, args, env, stdin)
     for op in options(args)[1]:
         if name == "shred":
+            sh.overwrites(op, env)
             sh.note("write", env, sh.paths.posix(op))
         if name == "shred" and (v := sh.paths.write(op, env.cwds[0] if env.cwds else None)):
             sh.hit(v[0], f"{v[1]} ({show(op)})")
@@ -510,6 +516,7 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest is None and len(ops) > 1:
         dest = ops.pop()
     if dest and not any(a in ("-n", "--no-clobber") for a in args):
+        sh.overwrites(dest, env, ops)
         sh.env_lost(dest, env, ops)
     judge_move(sh, env, ops, dest)
     return ""
@@ -584,6 +591,8 @@ def truncate(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> s
             skip = a in ("-s", "-r", "-o", "--size", "--reference") and not skip
             continue
         sh.write(a, env)
+        if sizes == ["0"] and any(os.path.isdir(real(f)) for c in env.cwds if (f := sh.paths.resolve(plain(a), c))):
+            sh.note("delete", env, sh.paths.posix(a), True)      # `find dir -exec truncate -s 0 {} +`
         if sizes == ["0"]:
             sh.env_lost(a, env, blank=True)
         for cwd in env.cwds:
