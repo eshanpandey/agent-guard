@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import stat
+import time
 import subprocess
 import sys
 from pathlib import Path
@@ -476,3 +477,75 @@ def test_a_link_put_in_the_way_is_not_written_through(tmp_path, person, capsys):
     person.append("yes")
     restore.run(identity)
     assert not (tmp_path / "elsewhere" / "a").exists()
+
+
+def pack_up(root: Path) -> None:
+    """A zip and a tarball holding new versions of notes.txt and sub/other.txt, beside the old ones."""
+    import tarfile
+    import zipfile
+
+    new = root.parent / (root.name + "-new") / "top"
+    (new / "sub").mkdir(parents=True)
+    (new / "notes.txt").write_text("new")
+    (new / "sub" / "other.txt").write_text("new")
+    with zipfile.ZipFile(root / "a.zip", "w") as z, zipfile.ZipFile(root / "top.zip", "w") as t:
+        for name in ("notes.txt", "sub/other.txt"):
+            z.write(new / name, name)
+            t.write(new / name, "top/" + name)
+    with tarfile.open(root / "a.tar.gz", "w:gz") as tar, tarfile.open(root / "top.tar", "w") as top:
+        for name in ("notes.txt", "sub/other.txt"):
+            tar.add(new / name, name)
+            top.add(new / name, "top/" + name)
+    (root / "out" / "sub").mkdir(parents=True)
+    for folder in (root, root / "out"):
+        (folder / "sub").mkdir(exist_ok=True)
+        (folder / "notes.txt").write_text("mine")
+        (folder / "sub" / "other.txt").write_text("mine too")
+
+
+@pytest.mark.parametrize("command, lost", [
+    ("unzip -o a.zip", 2),
+    ("unzip -o a", 2),
+    ("yes | unzip a.zip", 2),
+    ("unzip -o a.zip -d out", 2),
+    ("unzip -oj top.zip -d out", 1),
+    ("tar xzf a.tar.gz", 2),
+    ("tar -xf a.tar.gz -C out", 2),
+    ("tar -C out -xf a.tar.gz", 2),
+    ("tar --extract --file=a.tar.gz --directory=out", 2),
+    ("tar xf top.tar --strip-components=1", 2),
+    ("tar xf top.tar --strip-components 1 -C out", 2),
+    ("cd out && tar xzf ../a.tar.gz", 2),
+])
+def test_undo_copies_what_unpacking_replaces(tmp_path, command, lost):
+    pack_up(tmp_path)
+    verdict = judge(command, tmp_path)
+    assert str(verdict.decision) == "allow"
+    assert verdict.undo["status"] == "saved" and verdict.undo["files"] == lost
+
+
+@pytest.mark.parametrize("command", [
+    "unzip -l a.zip", "unzip -n a.zip", "unzip -p a.zip notes.txt", "tar tzf a.tar.gz", "tar xzOf a.tar.gz",
+    "tar xkf a.tar.gz", "unzip -o a.zip -d fresh", "tar czf b.tar.gz notes.txt",
+])
+def test_unpacking_that_replaces_nothing_copies_nothing(tmp_path, command):
+    pack_up(tmp_path)
+    assert judge(command, tmp_path).undo is None
+
+
+@pytest.mark.parametrize("command", ["unzip -o later.zip", "curl -sL https://example.com/a.tgz | tar xz"])
+def test_an_archive_that_is_not_there_yet_is_not_called_saved(tmp_path, command):
+    verdict = judge(command, tmp_path)
+    assert verdict.undo and verdict.undo["status"] == "none"
+
+
+def test_a_huge_or_broken_archive_does_not_hold_up_the_check(tmp_path):
+    import gzip
+
+    (tmp_path / "broken.zip").write_bytes(b"PK\x03\x04 not really")
+    with gzip.open(tmp_path / "bomb.tar.gz", "wb", compresslevel=1) as f:
+        f.write(b"\0" * 1024)
+    for command in ("unzip -o broken.zip", "tar xf bomb.tar.gz"):
+        started = time.monotonic()
+        judge(command, tmp_path)
+        assert time.monotonic() - started < 5

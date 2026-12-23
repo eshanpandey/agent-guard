@@ -14,10 +14,12 @@ from dataclasses import dataclass, field
 from ..detectors import Context, changed_paths, is_file_write, is_shell, sql_text
 from ..shell.marks import GLOBS, UNKNOWN, US, plain
 from ..shell.paths import Paths, real
+from . import archive
 
 _MAX_MATCHES = 2000
 _FIND_ENTRIES = 20_000
 _FIND_SECONDS = 0.3
+_LIST_SECONDS = 0.3        # reading the names in a zip or tar
 
 
 @dataclass
@@ -83,6 +85,8 @@ def _shell(out: Plan, changes: list[tuple], paths: Paths) -> None:
                 _git(out, paths, what[0], cwd)
             elif kind == "find":
                 _find(out, paths, what[0], what[1], cwd)
+            elif kind == "unpack":
+                _unpack(out, paths, *what, cwd=cwd)
 
 
 def _delete(out: Plan, paths: Paths, spelled: str, cwd: str | None, recursive: bool) -> None:
@@ -196,6 +200,36 @@ def _overwrite(out: Plan, paths: Paths, kind: str, sources: list[str], dest: str
                 _add(out, paths, to, follow=kind == "copy")
             if kind == "move" and paths.loses(source, dest, cwd):     # thrown in /dev/null or temp
                 _add(out, paths, src)
+
+
+def _unpack(out: Plan, paths: Paths, zipped: bool, spelled: str | None, into: str, strip: int, junk: bool,
+            cwd: str | None) -> None:
+    """unzip and tar: what is lost is what already sits where a file inside would land."""
+    folders = _expand(out, paths, into, cwd)
+    if len(folders) != 1 or not os.path.isdir(folders[0][0]):
+        return      # a new folder has nothing in it to lose
+    folder = folders[0][0]
+    # Archive names are relative to the folder, so `tar -C d -f a.tar` still reads a.tar from where it runs.
+    found = _expand(out, paths, spelled, cwd) if spelled else []
+    if len(found) != 1 and spelled and zipped:      # `unzip app`, which means app.zip
+        found = _expand(out, paths, spelled + ".zip", cwd)
+    if len(found) != 1:
+        out.unknown = True
+        return
+    path = found[0][0]
+    if zipped and not os.path.exists(path):
+        path += ".zip"
+    try:
+        inside, whole = archive.names(path, zipped, _LIST_SECONDS)
+    except OSError:     # downloaded or built by an earlier part of the same command
+        out.unknown = True
+        return
+    out.cut = out.cut or not whole
+    for name in inside:
+        parts = [p for p in name.split("/") if p not in ("", ".")]
+        parts = parts[-1:] if junk else parts[strip:]
+        if parts and ".." not in parts:
+            _add(out, paths, os.path.join(folder, *parts), follow=True)
 
 
 # -- git -----------------------------------------------------------------------

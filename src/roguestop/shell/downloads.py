@@ -140,8 +140,68 @@ def _keep(sh: "Shell", target: str, env: "Env", folder: str = "") -> None:
         sh.downloads.add(path)
 
 
+def _overwriting(sh: "Shell", name: str, args: list[str], env: "Env") -> None:
+    """Tell undo what an `unzip` or `tar x` would unpack over: (zip?, archive, folder, strip, junk paths)."""
+    words = [plain(a) for a in args]
+    archive = into = None
+    strip, junk, zipped = 0, False, name == "unzip"
+    if zipped:
+        ops, i = [], 0
+        while i < len(args):
+            w = words[i]
+            if w.startswith("-") and len(w) > 1:
+                if "d" in w[1:]:
+                    at = w.index("d", 1) + 1
+                    into = args[i][at:] if at < len(w) else (args[i + 1] if i + 1 < len(args) else None)
+                    i += at >= len(w)
+                elif any(c in w[1:] for c in "lntpvzZ"):     # lists, tests or prints, or never overwrites
+                    return
+                junk = junk or "j" in w[1:].split("d")[0]
+            else:
+                ops.append(args[i])
+            i += 1
+        archive = ops[0] if ops else None
+        if archive is None:
+            return
+    elif name in ("tar", "gtar", "bsdtar"):
+        extract = False
+        for i, w in enumerate(words):
+            after = args[i + 1] if i + 1 < len(args) else None
+            if w.startswith("--"):
+                flag, eq, value = w.partition("=")
+                extract = extract or flag in ("--extract", "--get")
+                if flag in ("--to-stdout", "--keep-old-files", "--skip-old-files"):
+                    return
+                if flag == "--file":
+                    archive = value if eq else after
+                elif flag == "--directory":
+                    into = value if eq else after
+                elif flag in ("--strip-components", "--strip"):
+                    value = value if eq else plain(after or "")
+                    strip = int(value) if value.isdigit() else 0
+            elif w.startswith("-") or i == 0:
+                letters = w.lstrip("-")
+                for k, c in enumerate(letters):
+                    if c in "fC":
+                        value = args[i][len(w) - len(letters) + k + 1:] if w.startswith("-") and letters[k + 1:] else after
+                        archive, into = (value, into) if c == "f" else (archive, value)
+                        if w.startswith("-") and letters[k + 1:]:
+                            break
+                        continue
+                    if c in "Ok":
+                        return
+                    extract = extract or c == "x"
+        if not extract:
+            return
+    else:
+        return
+    spelled = None if archive in (None, "-") else sh.paths.posix(archive)
+    sh.note("unpack", env, zipped, spelled, sh.paths.posix(into) if into else ".", strip, junk)
+
+
 def unpacks(sh: "Shell", name: str, args: list[str], env: "Env", stdin: str) -> None:
     """A downloaded archive unpacked into a folder of its own makes that folder downloaded too."""
+    _overwriting(sh, name, args, env)
     words = [plain(a) for a in args]
     if name == "unzip":
         ops = [a for i, a in enumerate(args) if not words[i].startswith("-") and words[i - 1:i] != ["-d"]]
