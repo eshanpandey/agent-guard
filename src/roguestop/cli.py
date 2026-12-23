@@ -234,7 +234,7 @@ def uninstall_cmd(agents: tuple[str, ...]) -> None:
     if not agents:
         click.echo("\nIf you ran `roguestop install` inside other projects, run this in each of them too."
                    "\nThen remove the package: `pipx uninstall roguestop` or `uv tool uninstall roguestop`."
-                   f"\nYour log and settings stay in {home()}; delete that folder if you don't want them.")
+                   f"\nYour log, settings and any files saved for undo stay in {home()}; delete that folder if you don't want them.")
     if unreadable:
         sys.exit(1)
 
@@ -251,6 +251,17 @@ def allow_cmd(code: str | None, always: bool, listing: bool, remove: str | None)
     """
     from .allow import run
     sys.exit(run(code, always, listing, remove))
+
+
+@main.command("undo")
+@click.argument("snapshot", required=False)
+def undo_cmd(snapshot: str | None) -> None:
+    """Bring back files that a command deleted or overwrote. Without an id, lists what was saved.
+
+    Restoring only works in your own terminal.
+    """
+    from .undo.restore import run
+    sys.exit(run(snapshot))
 
 
 @main.command("doctor")

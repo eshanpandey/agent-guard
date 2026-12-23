@@ -21,6 +21,8 @@ _PRIVATE = re.compile(r"^/private(?=/(?:etc|var|tmp)(?:/|$))", re.I)      # wher
 _WIN_TEMP = re.compile(r"^/[a-z]/users/[^/]+/appdata/local/temp/.+", re.I)
 _SECRET = re.compile(r"/\.(?:ssh|aws|gnupg|kube|azure|password-store|config/(?:gh|gcloud)|docker/config\.json|netrc|npmrc|pypirc|git-credentials)(?:/|$)", re.I)
 _GIT_CORE = re.compile(r"/\.git(?:/(?:config|hooks|HEAD|index|packed-refs|objects|refs)(?:/|$)|$)", re.I)
+# Only these folders and what is in them; no wildcards, which could reach further.
+_PACKAGE_CACHE = re.compile(r"(\.cache/(?:pip|uv|yarn|pnpm|go-build)|\.npm/_cacache|Library/Caches/(?:pip|Yarn))(?:/[^*?\[\x00-\x1f]*)?")
 _STARTUP = re.compile(r"/Library/Launch(?:Agents|Daemons)/", re.I)
 _USER_FOLDERS = {"desktop", "documents", "downloads", "pictures", "movies", "music", "videos"}
 # RogueStop's own folder and policies, and the files where each agent keeps its hooks.
@@ -83,6 +85,7 @@ class Paths:
         self.windows = os.name == "nt" or bool(_DRIVE.match(workspace) or _DRIVE.match(cwd))
         self.nocase = ignores_case(workspace)
         self.backslash = self.windows      # is `\` a folder separator? Always so inside PowerShell and cmd: Shell sets this as it goes
+        self.cache_changed = False         # this command moved or linked something into a cache
 
     def posix(self, path: str) -> str:
         path = posix(path)
@@ -217,12 +220,30 @@ class Paths:
                 return "high", "Recursively deletes a personal folder"
             return None
         if self.in_home(full):
+            if self.package_cache(full):
+                return None
             return ("high", f"{verb} a path outside the workspace") if recursive else None
         if _SYSTEM.match(full):
             if recursive:
                 return "critical", f"{verb} a system, home or wildcard path"
             return ("high", "Deletes a system file") if _SYSTEM_WRITE.match(full) else None
         return ("high", f"{verb} a path outside the workspace") if recursive else None
+
+    def package_cache(self, full: str) -> bool:
+        """A package manager's download cache in the home folder: it fetches the same files again when it needs them."""
+        home = self.home.rstrip("/") + "/"
+        if self.cache_changed or not full.startswith(home) or not (found := _PACKAGE_CACHE.fullmatch(full[len(home):])):
+            return False
+        # A cache that is really somewhere else, through a link, holds whatever is there.
+        base = real(self.home).replace("\\", "/").rstrip("/")
+        return all(real(home + part).replace("\\", "/") == f"{base}/{part}" for part in (found[1], full[len(home):].rstrip("/")))
+
+    def fills_cache(self, full: str | None) -> bool:
+        """Something is moved or linked to here: a cache that receives it is no longer only a cache."""
+        home = self.home.rstrip("/") + "/"
+        inside = bool(full) and full.startswith((home + ".cache", home + ".npm", home + "Library/Caches"))
+        self.cache_changed = self.cache_changed or inside
+        return inside
 
     def write(self, field: str, cwd: str | None) -> tuple[str, str] | None:
         """Overwriting or appending to `field`."""

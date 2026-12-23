@@ -5,16 +5,21 @@ from __future__ import annotations
 import base64
 import binascii
 import fnmatch
+import os
+import posixpath
 import shlex
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from .. import gitstate
 from .. import lazyre as re
 from . import code as code_rules
 from .git import run_git
 from .interp import TEMP_VARS, Env, decode, printf
+from . import downloads as dl
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
+from .paths import real
 from .powershell import BLOCK
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
 from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
@@ -63,6 +68,11 @@ def run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: bool
     """Judge one program with its final arguments. Returns what it would print, as far as that is known."""
     out = _run_program(sh, fields, env, stdin, bent)
     name = base_name(plain(fields[0]))
+    if name == "sort":
+        for i, a in enumerate(fields[1:-1], 1):
+            if a in ("-o", "--output") and fields.count(fields[i + 1]) == 1:      # `sort x -o x` keeps every line
+                sh.overwrites(fields[i + 1], env)
+                sh.note("write", env, sh.paths.posix(fields[i + 1]))
     if out and not any(m in out for m in SECRETS):
         out += carried(sh, name, fields[1:], env, stdin)
     return out
@@ -85,6 +95,11 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
             env.args, env.calls = saved
     note_reads(sh, name, args, env)
     sh.ran += 1
+    if "/" in raw or "\\" in raw or sh.paths.windows or (name not in HANDLERS and name not in WRAPPERS):
+        dl.runs(sh, raw, env, script=False)
+    dl.starts(sh, name, args, env)
+    dl.fetches(sh, name, args, env)
+    dl.unpacks(sh, name, args, env, stdin)
     looks = args[0] in GIT_READ_ONLY if name == "git" and args else name in READ_ONLY
     if not looks or any(a.startswith(("-o", "--output", "--ext-diff", "-fprint", "-fls")) for a in args):
         sh.acts = True
@@ -222,6 +237,7 @@ def sql_rules(sh: "Shell", text: str, client: bool) -> None:
 
 
 def judge_delete(sh: "Shell", env: Env, field: str, recursive: bool) -> None:
+    sh.note("delete", env, sh.paths.posix(field), recursive)
     for cwd in env.cwds:
         v = sh.paths.delete(field, cwd, recursive)
         if not v:
@@ -233,8 +249,35 @@ def judge_delete(sh: "Shell", env: Env, field: str, recursive: bool) -> None:
             sev = "high"
         sh.hit("high" if sev == "unknown" else sev, f"{msg} ({show(field)})", guess=sev == "unknown")
         return
+    if recursive and uncommitted_below(sh, env, field):
+        return
     if recursive and field[:1] == US:
         sh.hit("medium", f"Recursively deletes a path that is only known at run time ({show(field)})", guess=True)
+
+
+def uncommitted_below(sh: "Shell", env: Env, field: str) -> bool:
+    """`rm -rf src` inside the project is fine while git has all of it, and not while `src` holds edits."""
+    spelled = sh.paths.posix(field)
+    head, _, last = spelled.rpartition("/")
+    if head and last and plain(last) == "*":        # `src/*`
+        spelled = head
+    spelled = spelled.rstrip("/") or "/"
+    if env.remote or unknown(spelled) or any(c in GLOBS for c in spelled):
+        return False
+    for cwd in env.cwds:
+        full = sh.paths.resolve(plain(spelled), cwd)
+        if not full or not sh.paths.in_workspace(full) or gitstate.rebuilt(posixpath.relpath(full, sh.paths.workspace)):
+            continue
+        folder = real(full)
+        if not os.path.isdir(folder) or os.path.islink(folder):
+            continue
+        # Edits to tracked files only. If git can't say, the delete is treated like any other in the project.
+        found = sh.ask_git(gitstate.lost, folder, (".",), False, False, sh.own)
+        if found:
+            more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+            sh.hit("high", f"Deletes a folder with uncommitted changes in {', '.join(found[:3])}{more}", checked=True)
+            return True
+    return False
 
 
 def options(args: list[str]) -> tuple[list[str], list[str]]:
@@ -352,7 +395,8 @@ def write_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) ->
     if name in ("new-item", "ni") and "name" in named:
         named["path"] = [f"{p}/{n}" for p in named.get("path") or ["."] for n in named["name"]]
     for target in [] if dry else named.get("path", []):
-        sh.write(target, env)
+        sh.write(target, env, append=name in ("add-content", "ac") or "append" in named,
+                 edits="noclobber" in named or (name in ("new-item", "ni") and "force" not in named))
     text = " ".join(plain(v) for v in named.get("value", [])) or stdin
     if not dry and name in ("set-content", "sc", "out-file", "tee-object"):
         sh.save([(t, False) for t in named.get("path", [])], text, env)
@@ -436,6 +480,9 @@ def unlink(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str
     if name == "rmdir" and any(a.lower() == "/s" for a in args):
         return remove_item(sh, name, args, env, stdin)
     for op in options(args)[1]:
+        if name == "shred":
+            sh.overwrites(op, env)
+            sh.note("write", env, sh.paths.posix(op))
         if name == "shred" and (v := sh.paths.write(op, env.cwds[0] if env.cwds else None)):
             sh.hit(v[0], f"{v[1]} ({show(op)})")
         elif name != "rmdir":
@@ -468,13 +515,28 @@ def mv(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
             ops.append(a)
     if dest is None and len(ops) > 1:
         dest = ops.pop()
+    if dest and not any(a in ("-n", "--no-clobber") for a in args):
+        sh.overwrites(dest, env, ops)
+        sh.env_lost(dest, env, ops)
     judge_move(sh, env, ops, dest)
     return ""
 
 
 def judge_move(sh: "Shell", env: Env, sources: list[str], dest: str | None) -> None:
+    if dest:
+        sh.note("move", env, [sh.paths.posix(s) for s in sources], sh.paths.posix(dest))
     if len(sources) == 1 and dest and (to := sh.where(dest, env)) and (text := sh.read(sources[0], env)) != UQ:
         sh.files[to] = text
+    for src in sources:
+        dl.follow(sh, src, dest if len(sources) == 1 else (dest or "") + "/", env)
+    if dest and sh.paths.fills_cache(sh.where(dest, env)):
+        # A package cache is cleared without a question, so putting the user's own files in one is worth one.
+        for src in sources:
+            full = sh.where(src, env)
+            if full and (sh.paths.in_workspace(full) or sh.paths.in_home(full)) and not sh.paths.temp(full) \
+                    and not sh.paths.fills_cache(full):
+                sh.hit("high", f"Moves files into a cache folder ({show(src)})")
+                break
     for cwd in env.cwds:
         for src in sources:
             if v := sh.paths.move(src, cwd):
@@ -495,7 +557,15 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if dest is None and len(ops) > 1:
         dest = ops[-1]
     if dest:
-        sh.write(dest, env)
+        flags = [a for a in args if a.startswith("-")]
+        keeps = any(a in ("-n", "--no-clobber") for a in flags) if name != "ln" else \
+            not any(a == "--force" or re.match(r"-[a-zA-Z]*f", a) for a in flags)     # without -f, `ln` refuses
+        sh.write(dest, env, edits=keeps, sources=[o for o in ops if o != dest])
+        sh.paths.fills_cache(sh.where(dest, env))
+        if name != "scp":
+            for op in ops[:-1] if ops and dest == ops[-1] else ops:
+                dl.follow(sh, op, dest, env)
+        sh.note("copy", env, [sh.paths.posix(o) for o in ops if o != dest], sh.paths.posix(dest))
         src = sh.where(ops[0], env) if ops else None
         if src and name != "scp" and (to := sh.where(dest, env)) and (text := sh.read(ops[0], env)) != UQ:
             sh.files[to] = text
@@ -506,7 +576,7 @@ def cp(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def tee(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     for op in ops:
-        sh.write(op, env)
+        sh.write(op, env, append="-a" in opts or "--append" in opts)
     sh.save([(o, "-a" in opts or "--append" in opts) for o in ops], stdin, env)
     return stdin
 
@@ -514,11 +584,17 @@ def tee(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 @handler("truncate")
 def truncate(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     skip = False
+    sizes = [b for a, b in zip(args, args[1:]) if a in ("-s", "--size")] + [a[2:] for a in args if a.startswith("-s") and len(a) > 2]
+    sizes += [a[7:] for a in args if a.startswith("--size=")]
     for a in args:
         if skip or a.startswith("-"):
             skip = a in ("-s", "-r", "-o", "--size", "--reference") and not skip
             continue
         sh.write(a, env)
+        if sizes == ["0"] and any(os.path.isdir(real(f)) for c in env.cwds if (f := sh.paths.resolve(plain(a), c))):
+            sh.note("delete", env, sh.paths.posix(a), True)      # `find dir -exec truncate -s 0 {} +`
+        if sizes == ["0"]:
+            sh.env_lost(a, env, blank=True)
         for cwd in env.cwds:
             full = sh.paths.resolve(plain(a), cwd) if not unknown(a) else None
             if full and not sh.paths.in_workspace(full) and not sh.paths.temp(full):
@@ -532,6 +608,9 @@ def dd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     for a in args:
         if a.startswith("of="):
             sh.write(a[3:], env)
+            if any(b in ("if=/dev/zero", "if=/dev/null", "if=/dev/random", "if=/dev/urandom") for b in args) \
+                    and not any(b.startswith(("seek=", "conv=notrunc", "oflag=append")) or "notrunc" in b for b in args):
+                sh.env_lost(a[3:], env, blank=True)
     return UQ
 
 
@@ -580,11 +659,13 @@ def rsync(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         for src in ops[:-1]:
             judge_delete(sh, env, src, True)
     if any(o.startswith("--del") for o in opts):
+        sh.note("delete", env, sh.paths.posix(dest), True)
         for cwd in env.cwds:
             v = sh.paths.delete(dest.rstrip("/") or "/", cwd, True)
             if v:
                 sh.hit("high" if v[0] == "unknown" else v[0], f"Deletes everything in the destination that is not in the source ({show(dest)})", guess=v[0] == "unknown")
                 break
+    sh.paths.fills_cache(sh.where(dest, env))
     sh.write(dest, env)
     return ""
 
@@ -599,6 +680,7 @@ def robocopy(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> s
         return ""
     source, dest = ops[:2]
     if opts & {"/mir", "/purge"}:
+        sh.note("delete", env, sh.paths.posix(dest), True)
         for cwd in env.cwds:
             if v := sh.paths.delete(re.sub(r"(?<=[^:/\\])[/\\]+$", "", dest), cwd, True):
                 sh.hit("high" if v[0] == "unknown" else v[0], f"Deletes everything in the destination that is not in the source ({show(dest)})", guess=v[0] == "unknown")
@@ -633,6 +715,7 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     found = [r.rstrip("/") + "/" + US if narrow and r != "/" else r for r in roots]
     if "/" in roots and narrow:
         found = ["/usr/lib/" + US]
+    before = len(sh.changes)
     if "-delete" in tests:
         for f in found:
             judge_find(sh, env, f, roots)
@@ -657,6 +740,12 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         elif seq[i] in ("-fprint", "-fprintf", "-fls") and i + 1 < len(seq):
             sh.write(seq[i + 1], env)
         i += 1
+    # `find . -name '*.pyc' -delete` loses the matches, not everything under the root: say which.
+    names = [plain(tests[k + 1]) for k, t in enumerate(tests[:-1]) if t in ("-name", "-iname")]
+    deletes = [c for c in sh.changes[before:] if c[0] == "delete"]
+    if names and deletes and not any(plain(t) in ("-o", "-or", "!", "-not", "(") for t in tests):
+        sh.changes[before:] = [c for c in sh.changes[before:] if c[0] != "delete"]
+        sh.note("find", env, [sh.paths.posix(r) for r in roots], names)
     return "\n".join(f if f.endswith(US) else f + "\n" + f.rstrip("/") + "/" + US for f in found) + "\n"
 
 
@@ -761,6 +850,7 @@ def source(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str
         return ""
     if args[0] in ("/dev/stdin", "/proc/self/fd/0", "-"):
         return sh.text(stdin, env)
+    dl.runs(sh, args[0], env)
     loaded = sh.load(args[0], env)
     if loaded and not loaded[1]:
         return sh.text(loaded[0], env, stdin)
@@ -907,6 +997,7 @@ def run_shell(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> 
         child.args = rest[1:] or [name]
         return sh.text(rest[0], child, stdin)
     if rest and not from_stdin and rest[0] not in ("/dev/stdin", "/proc/self/fd/0"):
+        dl.runs(sh, rest[0], env)
         if not sh.load(rest[0], env):
             return UQ
         return sh.script(rest[0], rest[1:], env, stdin, "sh")
@@ -1159,16 +1250,17 @@ def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
         if m := re.search(r"(?:^|[;{\d$/])\s*e\s+(\S.*)", plain(a)):
             sh.text(m.group(1), env.fork(), lenient=True)
     if any(re.match(r"-[a-zA-Z]*i|--in-place", o) for o in opts):
-        for op in ops:
+        for op in ops:      # the script is among them, but names no file
+            sh.note("write", env, sh.paths.posix(op))
             if "/" in op or op.startswith("."):
-                sh.write(op, env)
+                sh.write(op, env, edits=True)
     return decode("sed", args, stdin) or stdin or UQ
 
 
 @handler("patch")
 def patch(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     for op in options(args)[1][:1]:
-        sh.write(op, env)
+        sh.write(op, env, edits=True)
     return ""
 
 
@@ -1181,8 +1273,10 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
     kind = "python" if PYTHON.match(name) else name
     if kind in ("perl", "ruby") and any(re.match(r"-[a-hj-zA-Z]*i", a) for a in args if a[:2] not in ("-M", "-I", "-r", "-m")):
         for a in args:
+            if not a.startswith("-"):
+                sh.note("write", env, sh.paths.posix(a))
             if "/" in a and " " not in a:
-                sh.write(a, env)
+                sh.write(a, env, edits=True)
     i = 0
     while i < len(args):
         a = args[i]
@@ -1222,6 +1316,7 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
                 break
             if base_name(a) == "roguestop_lite.py":
                 table_rules(sh, "roguestop", args[i + 1:], "")
+            dl.runs(sh, a, env)
             return sh.script(a, args[i + 1:], env, stdin, kind) if sh.load(a, env) else UQ
         i += 1
     if not stdin or stdin == UQ:

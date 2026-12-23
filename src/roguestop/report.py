@@ -38,6 +38,9 @@ RULES = {
 }
 
 
+_MAX_REFUSED = 50
+
+
 def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     decisions: Counter[str] = Counter()
     severities: Counter[str] = Counter()
@@ -46,10 +49,14 @@ def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     sessions: set[str] = set()
     critical: list[dict[str, Any]] = []
     total = 0
+    refused: list[dict[str, Any]] = []
     for rec in records:
         total += 1
         sessions.add(rec.get("session", "?"))
         decisions[rec.get("decision", "?")] += 1
+        if rec.get("unattended") and rec.get("decision") == "block" and rec.get("event") == "tool_call":
+            refused.append({"ts": rec.get("ts"), "agent": rec.get("agent"), "tool": rec.get("tool"),
+                            "call": _exact(rec.get("args")), "why": [f["message"] for f in rec.get("findings", [])]})
         for f in rec.get("findings", []):
             severities[f["severity"]] += 1
             rules[f["rule_id"]] += 1
@@ -65,6 +72,8 @@ def build(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "owasp": dict(sorted(owasp.items())),
         "rules": dict(rules.most_common()),
         "critical": critical[-20:],
+        "refused_unattended": refused[-_MAX_REFUSED:],
+        "refused_unattended_total": len(refused),
     }
 
 
@@ -76,6 +85,15 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
     d = summary["decisions"]
     lines.append(f"\n{summary['events']} events across {summary['sessions']} sessions: "
                  f"{d.get('block', 0)} blocked, {d.get('ask', 0)} sent to a human, {d.get('flag', 0)} flagged, {d.get('allow', 0)} allowed.")
+    refused = summary.get("refused_unattended") or []
+    if refused:
+        lines.append(h("Refused while you were away"))
+        older = summary["refused_unattended_total"] - len(refused)
+        if older:
+            lines.append(f"The newest {len(refused)} are shown; {older} earlier ones are in the log.")
+        for r in refused:
+            lines.append(f"\n{r['ts']}  {r['agent']}  {r['tool']}: {'; '.join(r['why'])}\n")
+            lines += [f"    {line}" for line in r["call"].split("\n")]  # indented, so markdown leaves it alone
     lines.append(h("By OWASP Agentic Top 10"))
     if md:
         lines += ["", "| ID | Risk | Findings |", "| --- | --- | --- |"]
@@ -89,6 +107,16 @@ def render(summary: dict[str, Any], fmt: str = "text") -> str:
         for c in summary["critical"]:
             lines.append(f"- {c['ts']} `{c['tool']}` {c['decision']}: {c['message']}" if md else f"  {c['ts']}  {c['tool']:<14} {c['decision']:<6} {c['message']}")
     return "\n".join(lines) + "\n"
+
+
+def _exact(args: object) -> str:
+    """The logged call as it was, line by line. Secrets are already masked and very long ones cut by the log."""
+    if isinstance(args, dict) and isinstance(args.get("command"), str):
+        text = args["command"]
+    else:
+        text = json.dumps(args, ensure_ascii=False)
+    # Control characters could redraw the terminal and hide what really ran; show them as escapes.
+    return "\n".join("".join(c if c.isprintable() else repr(c)[1:-1] for c in line) for line in text.split("\n"))
 
 
 def describe_args(args: object, limit: int = 200) -> str:

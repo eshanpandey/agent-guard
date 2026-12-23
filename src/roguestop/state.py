@@ -42,8 +42,15 @@ class SessionState:
     user_tokens: list[str] = field(default_factory=list)
     user_identifiers: list[str] = field(default_factory=list)
     user_text: str = ""
+    # Files the session saved from the internet; a name ending in "/" covers the folder
+    downloads: list[str] = field(default_factory=list)
     # Entities (accounts, emails, domains) seen in tool output that carried no instructions
     clean_entities: list[str] = field(default_factory=list)
+    # Files the agent made or rewrote: path -> digest of what it left there (see overwrite.py)
+    written: dict[str, str] = field(default_factory=dict)
+    pending: list[str] = field(default_factory=list)    # files a running command is about to make
+    # Files that git could give back when the agent first changed them: restoring one loses only its own work
+    clean: list[str] = field(default_factory=list)
 
     @staticmethod
     def signature(call: ToolCall) -> str:
@@ -136,8 +143,9 @@ def _restore(raw: object) -> SessionState:
     state.data_instructions = [i for i in state.data_instructions if isinstance(i, dict)
                                and all(isinstance(i.get(k), kind) for k, kind in
                                        (("strength", str), ("source", str), ("entities", list), ("tokens", list)))]
-    for name in ("last_calls", "user_entities", "user_tokens", "user_identifiers", "clean_entities"):
+    for name in ("last_calls", "user_entities", "user_tokens", "user_identifiers", "clean_entities", "downloads", "pending", "clean"):
         setattr(state, name, [v for v in getattr(state, name) if isinstance(v, str)])
+    state.written = {k: v for k, v in state.written.items() if isinstance(v, str)}
     return state
 
 

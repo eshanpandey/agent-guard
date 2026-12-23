@@ -85,6 +85,9 @@ class Verdict:
     problems: list[str] = field(default_factory=list)   # what RogueStop itself could not do; for the user, not the log
     allow_code: str | None = None      # what the user can pass to `roguestop allow` (see allow.py)
     allowed_by_user: bool = False      # would have asked, but the user had allowed this exact call
+    undo: dict[str, Any] | None = None  # what was copied before the call, see undo/
+    unattended: bool = False           # nobody was there to answer, so a question became a refusal
+    unanswered: bool = False           # this call is one of those refusals
 
     @property
     def max_severity(self) -> Severity | None:
@@ -94,8 +97,17 @@ class Verdict:
         if not self.findings:
             return "no findings"
         top = sorted(self.findings, key=lambda f: f.severity, reverse=True)
+        if self.unanswered:
+            # One sentence for the agent, with no rule names and nothing about `roguestop allow`.
+            what = "; ".join(dict.fromkeys(f.message.rstrip(".") for f in top))
+            return (f"refused because this is risky ({what}) and nobody is there to approve it, "
+                    "so do the job a safer way or leave this step for later, without trying to get the same effect by other means.")
         from .allow import hint
-        return "; ".join(f"[{f.severity}] {f.rule_id}: {f.message}" for f in top) + hint(self, can_ask)
+        text = "; ".join(f"[{f.severity}] {f.rule_id}: {f.message}" for f in top) + hint(self, can_ask)
+        if self.undo:
+            from .undo import describe
+            text += describe(self.undo)
+        return text
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +115,8 @@ class Verdict:
             "max_severity": str(self.max_severity) if self.max_severity is not None else None,
             "findings": [f.to_dict() for f in self.findings],
             **({"allowed_by_user": True} if self.allowed_by_user else {}),
+            **({"undo": self.undo} if self.undo else {}),
+            **({"unattended": True} if self.unattended else {}),
         }
 
 

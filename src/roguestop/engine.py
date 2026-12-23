@@ -7,11 +7,13 @@ from typing import Any
 
 from . import allow
 from . import detectors as d
+from . import overwrite
 from . import provenance as pv
 from . import watchdog
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
-from .policy import Policy
+from .policy import Policy, unattended_env
+from .shell import real, without
 from .state import MemoryStateStore, SessionState
 
 
@@ -32,6 +34,11 @@ def decide(mode: str, findings: list[Finding]) -> str:
     return Decision.FLAG
 
 
+def _too_long(call: ToolCall) -> bool:
+    """A command that no part of the hook may read, because a slow pattern could not be interrupted."""
+    return d.is_shell(call) and watchdog.too_long(d.command_text(call))
+
+
 class Engine:
     def __init__(self, policy: Policy | None = None, store: Any = None, audit: AuditLog | None = None) -> None:
         self.policy = policy or Policy()
@@ -44,7 +51,17 @@ class Engine:
     # -- before a tool runs --------------------------------------------------
     def evaluate(self, call: ToolCall) -> Verdict:
         with self._session(call.session_id):
-            return self._evaluate(call)
+            verdict, ctx = self._evaluate(call)
+        # Copying can take a second, and other hooks of this session wait for the lock only two:
+        # so it happens after the session is saved and the lock is free.
+        if self.audit and self.policy.undo and verdict.decision != Decision.BLOCK and not _too_long(call):   # a blocked call changes nothing
+            try:
+                from . import undo
+                verdict.undo = undo.before(ctx)
+            except Exception as exc:  # no copy is better than no answer
+                verdict.undo = {"status": "none", "why": [f"the copy failed: {_short(exc)}"]}
+        self._keep(verdict, "tool_call", call, None)
+        return verdict
 
     def _session(self, session_id: str):
         # Hook integrations run one process per event, and Claude Code can fire hooks for
@@ -53,12 +70,12 @@ class Engine:
         lock = getattr(self.store, "lock", None)
         return lock(session_id) if lock else self._local_lock
 
-    def _evaluate(self, call: ToolCall) -> Verdict:
+    def _evaluate(self, call: ToolCall) -> tuple[Verdict, d.Context]:
         state = self.store.load(call.session_id)
         ctx = d.Context(call=call, policy=self.policy, state=state)
         findings: list[Finding] = []
         problems: list[str] = []
-        unchecked = d.is_shell(call) and watchdog.too_long(d.command_text(call))
+        unchecked = _too_long(call)
         if unchecked:       # the rules would outlast the agent's time limit, and the call would go through
             findings.append(Finding("not_checked", Severity.HIGH, watchdog.TOO_LONG))
         for rule_id, fn in {} if unchecked else d.REGISTRY.items():
@@ -80,9 +97,19 @@ class Engine:
                 allow.apply(call, verdict)
             except Exception as exc:  # the question stands
                 problems.append(f"the commands you have allowed could not be checked ({_short(exc)})")
-        self._update_state(state, call, findings)
-        self._keep(verdict, "tool_call", call, state)
-        return verdict
+        if self.policy.unattended or unattended_env():
+            verdict.unattended = True
+            if verdict.decision == Decision.ASK:
+                verdict.decision, verdict.unanswered = Decision.BLOCK, True
+        self._update_state(state, ctx, findings)
+        # A refused call makes nothing that could count as the agent's own, and a command too long to check is not read.
+        if verdict.decision != Decision.BLOCK and not unchecked:
+            try:
+                overwrite.before(ctx, d.is_shell(call))
+            except Exception as exc:  # only means a later rewrite may be asked about
+                problems.append(f"what this call writes could not be noted ({_short(exc)})")
+        self._keep(verdict, "tool_call", call, state, log=False)      # logged once the copy is made
+        return verdict, ctx
 
     def _keep(self, verdict: Verdict, event: str, call: ToolCall, state: SessionState | None, log: bool = True) -> None:
         """Save the session and the log. The decision is already made: a failure here is reported, never raised."""
@@ -107,6 +134,11 @@ class Engine:
         state = self.store.load(call.session_id)
         findings = [f for f in d.inspect_result(call.tool, text) if f.rule_id not in self.policy.disabled_rules]
         judged = False
+        self._forget_run(call, state)
+        try:
+            overwrite.after(state, call)
+        except Exception:       # the rest of this result must still be checked
+            pass
         if self.classifier and not findings and self.classifier.in_scope(call) and text.strip():
             if self.classifier.mode == "inline" or self.classifier.cached(text, state.user_text):
                 finding = self._apply_score(state, call, text, self.classifier.check(text, state.user_text))
@@ -140,6 +172,17 @@ class Engine:
         verdict = Verdict(Decision.FLAG if findings else Decision.ALLOW, findings)
         self._keep(verdict, "tool_result", call, state, log=bool(findings))
         return verdict
+
+    def _forget_run(self, call: ToolCall, state: SessionState) -> None:
+        """A downloaded file that has now run was let through: don't ask about it at every later use."""
+        if not state.downloads or not d.is_shell(call) or _too_long(call):
+            return
+        try:
+            ran = set(d.Context(call=call, policy=self.policy, state=state).shell().ran_downloads)
+        except Exception:
+            return
+        state.downloads = [p for p in state.downloads
+                           if p not in ran and not (p.endswith("/") and any(r.startswith(p) for r in ran))]
 
     # -- the optional classifier stage ----------------------------------------
     def _apply_score(self, state: SessionState, call: ToolCall, text: str, score: float | None,
@@ -198,7 +241,17 @@ class Engine:
         state.user_text = (state.user_text + "\n" + prompt).strip()[-4000:]
         self.store.save(session_id, state)
 
-    def _update_state(self, state: SessionState, call: ToolCall, findings: list[Finding]) -> None:
+    def _update_state(self, state: SessionState, ctx: d.Context, findings: list[Finding]) -> None:
+        call = ctx.call
+        try:
+            if d.is_shell(call):
+                if not _too_long(call):     # reading it could outlast the time limit
+                    state.downloads = ctx.shell().downloads
+            elif call.tool == "Write" and state.downloads:      # the agent's own text replaces the file
+                cwd = real(call.cwd or ctx.workspace)
+                state.downloads = without(state.downloads, d.target_path(call) or "", ctx.workspace, cwd)
+        except Exception:  # the decision is made; a file that could not be noted must not undo it
+            pass
         if any(f.rule_id == "credential_access" for f in findings):
             state.secret_touched = True
         state.record(call, d.is_message_send(call), self.policy.window_seconds)

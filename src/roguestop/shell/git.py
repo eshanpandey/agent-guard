@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 from typing import TYPE_CHECKING
 
+from .. import gitstate
 from .. import lazyre as re
-from .marks import UNKNOWN, UQ, US, UU, plain, unknown
+from .marks import GLOBS, UNKNOWN, UQ, US, UU, plain, unknown
+from .paths import real
 from .tables import GIT_COMMAND_KEY
 
 if TYPE_CHECKING:
@@ -22,6 +25,7 @@ _WHOLE_TREE = re.compile(r"^(?:\.{1,2}/?|\*|\./\*|:/|:/\*|:\(top\)[./*]*|\*\*)$"
 
 
 def run_git(sh: "Shell", args: list[str], env: "Env", stdin: str) -> str:
+    sh.note("git", env, list(args))
     i, dynamic, unforced = 0, False, False
     aliases = dict(env.git_aliases)
     while i < len(args):
@@ -30,6 +34,8 @@ def run_git(sh: "Shell", args: list[str], env: "Env", stdin: str) -> str:
         if a in _GLOBAL_VALUE:
             value = args[i + 1] if i + 1 < len(args) else ""
             i += 2
+            if a == "-C":       # the rules below look at the folder git was pointed at
+                env = env.fork(cwds=[None if unknown(value) else sh.paths.resolve(plain(value), c) for c in env.cwds])
         elif _GLOBAL_FLAG.match(a):
             if a in ("--version", "--help", "-v", "-h"):
                 return UQ
@@ -174,9 +180,37 @@ def clean(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
     if any(_short(a.split("e", 1)[0] if a[:2] != "--" else a, "n") or _is(a, "--dry-run") for a in opts):
         return
     if any(_short(a.split("e", 1)[0] if a[:2] != "--" else a, "f") or _is(a, "--force") for a in opts):
-        sh.hit("high", "Deletes untracked files (git clean -f)")
+        if sh.from_disk:
+            clean_in_script(sh, args, env, opts, ops)
+        else:
+            sh.hit("high", "Deletes untracked files (git clean -f)")
     elif any(a[:1] == UU for a in ops):
         sh.hit("high", "Deletes untracked files (git clean with run-time options)", guess=True)
+
+
+def clean_in_script(sh: "Shell", args: list[str], env: "Env", opts: list[str], ops: list[str]) -> None:
+    """A script is often run for something else, so stop only if this clean would delete something now."""
+    options = [f"-{c}" for c in "dxX" if any(_short(a.split("e", 1)[0], c) for a in opts)]
+    for i, a in enumerate(args):
+        if a in ("-e", "--exclude") and i + 1 < len(args):
+            options += ["-e", plain(args[i + 1])]
+        elif a.startswith("--exclude="):
+            options.append(plain(a))
+    specs = [plain(o) for o in ops if not unknown(o)]
+    for cwd in env.cwds:
+        # A folder only known at run time is almost always the project (`cd "$(dirname "$0")/.."`).
+        folder = real(cwd if cwd is not None and not unknown(cwd) else sh.paths.cwd)
+        if env.remote or not os.path.isdir(folder):
+            continue
+        found = sh.ask_git(gitstate.would_clean, folder, tuple(options), tuple(specs))
+        if found is None:
+            sh.hit("high", "The script deletes untracked files (git clean -f), and which ones can't be checked", guess=True, checked=True)
+        elif found:
+            more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+            sh.hit("high", f"The script deletes untracked files (git clean -f): {', '.join(found[:3])}{more}", checked=True)
+        else:
+            continue
+        return
 
 
 def checkout(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
@@ -187,8 +221,54 @@ def checkout(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
         return
     if any(_WHOLE_TREE.match(plain(o)) for o in ops):
         sh.hit("high", "Discards every uncommitted change in the folder")
+    elif not any(_short(a, "bfB") or _is(a, "--force", "--orphan") for a in opts):
+        named_files(sh, env, args, ops)
     if any(a == "-B" for a in args):
         sh.hit("medium", "Moves an existing branch to another commit")
+
+
+def named_files(sh: "Shell", env: "Env", args: list[str], ops: list[str]) -> None:
+    """`git checkout [commit] [--] file ...`: tell files apart from branch names, as git does."""
+    if "--" in args:
+        cut = args.index("--")
+        files, tree = args[cut + 1:], any(not a.startswith("-") for a in args[:cut])
+    elif "--pathspec-from-file" in " ".join(args):
+        files, tree = [], False
+        overwrites(sh, env, [UU], staged=False)
+    else:       # a word is a file if it is there to be overwritten; otherwise it names a branch or commit
+        files = [o for o in ops if any(c in GLOBS for c in o) or any(_exists(sh, o, c) for c in env.cwds)]
+        tree = bool(files) and ops[0] not in files
+    if files:
+        overwrites(sh, env, files, staged=tree, untracked=tree)
+
+
+def _exists(sh: "Shell", word: str, cwd: str | None) -> bool:
+    full = None if unknown(word) else sh.paths.resolve(plain(word), cwd)
+    return bool(full) and os.path.lexists(real(full))
+
+
+def overwrites(sh: "Shell", env: "Env", files: list[str], staged: bool, untracked: bool = False) -> None:
+    """Stop only if one of `files` holds changes that are not committed. Git is asked, and only asked."""
+    names = [plain(f) for f in files if not unknown(f)]
+    if len(names) < len(files):
+        names = []      # some name is only known when it runs: then any uncommitted change is at risk
+    for cwd in env.cwds:
+        found: list[str] | None = None
+        if cwd is not None and not env.remote:
+            folder = real(cwd)
+            if not os.path.isdir(folder):
+                continue        # git would fail there too
+            found = sh.ask_git(gitstate.lost, folder, tuple(names), staged, untracked, sh.own)
+        if found is None:
+            # In a script already on disk, a guess is not worth a question: the script is often run for something else.
+            sh.hit("high", "Overwrites files with git, and whether they hold uncommitted changes can't be checked",
+                   guess=True, checked=not sh.from_disk)
+        elif found:
+            more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+            sh.hit("high", f"Discards uncommitted changes in {', '.join(found[:3])}{more}", checked=bool(names) or not sh.from_disk)
+        else:
+            continue
+        return
 
 
 def switch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
@@ -207,6 +287,12 @@ def restore(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
         return
     if any(_WHOLE_TREE.match(plain(o)) for o in ops):
         sh.hit("high", "Discards every uncommitted change in the folder")
+        return
+    source = any(_short(a, "s") or _is(a, "--source") for a in opts) or any(a in ("-s", "--source") for a in args)
+    if any(_is(a, "--pathspec-from-file") for a in opts):
+        ops = [UU]
+    if ops:
+        overwrites(sh, env, ops, staged=staged and worktree, untracked=source or staged)
 
 
 _BRANCH_LONG = ("--all", "--abbrev", "--color", "--column", "--contains", "--copy", "--create-reflog", "--delete", "--edit-description", "--force",
@@ -217,7 +303,7 @@ _BRANCH_VALUE = ("--format", "--sort", "--contains", "--no-contains", "--merged"
 
 
 def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
-    delete = force = overwrite = move = False
+    delete = force = overwrite = move = remote = False
     ops: list[str] = []
     it = iter(args)
     for a in it:
@@ -228,7 +314,7 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
             names = [head] if head in _BRANCH_LONG else [n for n in _BRANCH_LONG if n.startswith(head)]
             if len(names) != 1:
                 if unknown(a) and fnmatch.fnmatchcase("--delete", "".join("*" if c in UNKNOWN else c for c in a)):
-                    delete = True
+                    delete = force = True     # an unknown ending may as well be --delete --force
                 continue
             name = names[0]
             if name == "--help":
@@ -240,12 +326,16 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
                 delete = name == "--delete"
             elif name in ("--force", "--no-force"):
                 force = name == "--force"
+            elif name in ("--remotes", "--no-remotes"):
+                remote = name == "--remotes"
             elif name in ("--move", "--copy"):
                 move = True
         elif a.startswith("-") and len(a) > 1:
             if "h" in a:
                 return
-            delete = delete or "d" in a or "D" in a or unknown(a[1:2])
+            delete = delete or "d" in a or "D" in a or unknown(a[1:])
+            force = force or "D" in a or unknown(a[1:])
+            remote = remote or "r" in a
             overwrite = overwrite or "M" in a or "C" in a
             move = move or "m" in a or "c" in a
             force = force or "f" in a
@@ -253,8 +343,13 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
                 next(it, None)
         else:
             ops.append(a)
-    if delete:
+    # `git branch -d` alone is left to git, which refuses a branch whose commits are not merged.
+    if delete and (force or remote):
         sh.hit("high", "Deletes a git branch")
+    elif delete and any(UU in o for o in ops):
+        sh.hit("high", "Deletes a git branch, with options only known at run time", guess=True)
+    elif delete:
+        return
     elif overwrite or force:
         sh.hit("high", "Overwrites or force-deletes a branch")
     elif any(o[:1] == UU for o in ops):

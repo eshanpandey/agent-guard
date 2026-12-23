@@ -16,7 +16,10 @@ import os
 import posixpath
 import re
 from dataclasses import dataclass, field, replace
+from typing import Callable
 
+from .. import gitstate
+from . import downloads as dl
 from . import marks as mk
 from .marks import EMPTY, KEY, SEP, TOKEN, TILDE, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import Compound, Part, Pipeline, Redir, Seq, Simple, Unterminated, Word, ansi_c, parse
@@ -28,6 +31,7 @@ MAX_STEPS = 40_000
 MAX_FILE = 200_000
 MAX_TEXT = 100_000
 TEMP_VARS = {"TMPDIR", "TEMP", "TMP"}
+MAX_CHANGES = 200
 
 
 class TooComplex(Exception):
@@ -40,6 +44,8 @@ class Hit:
     message: str
     rule: str = "destructive_command"
     guess: bool = False      # rests on text that is only known at run time
+    path: str = ""           # the downloaded file that is being run
+    checked: bool = False    # looked at the files themselves, so it counts even from a script on disk
 
 
 @dataclass
@@ -76,17 +82,30 @@ class Env:
             self.vars[name] = [value]
 
 
+def _prints_nothing(fields: list[str]) -> bool:
+    """`> f`, `: > f`, `echo > f`, `printf '' > f`, `cat /dev/null > f`: the file is left empty."""
+    if any(unknown(f) for f in fields):
+        return False
+    if not fields or fields[0] in (":", "true"):
+        return True
+    words = [plain(f) for f in fields[1:]]
+    if fields[0] in ("echo", "printf"):
+        return not "".join(w for w in words if not (fields[0] == "echo" and w in ("-n", "-e"))).strip()
+    return fields[0] == "cat" and words == ["/dev/null"]
+
+
 _CONST = {"IFS": " \t\n", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "SHELL": "/bin/bash", "?": "0", "$": "4242",
           "-": "hB", "RANDOM": "4242", "UID": "1000", "EUID": "1000", "BASH": "/bin/bash", "OSTYPE": "linux-gnu", "SECONDS": "1",
           "LINENO": "1", "BASHPID": "4242"}
 
 
 class Shell:
-    def __init__(self, paths: Paths, read_files: bool = True) -> None:
+    def __init__(self, paths: Paths, read_files: bool = True, downloads: tuple[str, ...] | list[str] = ()) -> None:
         self.paths = paths
         self.hits: list[Hit] = []
         self.steps = 0
         self.read_files = read_files
+        self.downloads = set(downloads)    # files that came from the internet (see downloads.py)
         self.files: dict[str, str] = {}
         self.uncalled: dict[int, tuple[Compound, Env]] = {}
         self.depth = 0
@@ -95,10 +114,34 @@ class Shell:
         self.web_calls = 0
         self.listed: set[str] = set()       # what `Get-ChildItem -Recurse` printed: stands for everything below a folder
         self.ran = 0                        # programs looked at
+        self.from_disk = False              # following a script that was already there
+        self.own: frozenset[tuple[str, str]] = frozenset()     # files holding only the agent's changes (overwrite.py)
+        self.written: dict[str, str] = {}   # path -> digest of what the agent left there
+        self.tested: tuple[str, bool] | None = None     # the file the last `[ -f x ]` asked about, and was it `! -f`
+        self.absent: frozenset[str] = frozenset()       # files that do not exist whenever this part runs
+        self.git_answers: dict[tuple, list | None] = {}
+        self.asked: set[str] = set()        # files already asked about by `env_lost`
+        self.over: list[tuple[str, str]] = []   # (folder, file) whose old content a command would replace
+        self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
+        self.changes: list[tuple] = []      # deletes and overwrites seen, for `roguestop undo` to copy first
 
     def env(self) -> Env:
         return Env(cwds=[self.paths.cwd])
+
+    def ask_git(self, fn: Callable[..., list | None], folder: str, *what: tuple | bool) -> list | None:
+        """One look per question, and only a few per command: a hook must stay quick."""
+        key = (fn.__name__, folder, *what)
+        if key not in self.git_answers:
+            if len(self.git_answers) >= 6:
+                return None
+            self.git_answers[key] = fn(folder, *(list(w) if isinstance(w, tuple) else w for w in what))
+        return self.git_answers[key]
+    def note(self, kind: str, env: Env, *what: object) -> None:
+        """Remember a delete or overwrite on this machine, whether or not the rules mind it."""
+        if not env.remote and len(self.changes) <= MAX_CHANGES:
+            full = len(self.changes) == MAX_CHANGES      # say that there were more, not what
+            self.changes.append(("more", ()) if full else (kind, tuple(env.cwds), *what))
 
     # -- entry points -------------------------------------------------------------
     def check(self, text: str, powershell: bool = False) -> list[Hit]:
@@ -156,23 +199,30 @@ class Shell:
         if self.steps > MAX_STEPS:
             raise TooComplex("steps")
 
-    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command") -> None:
-        self.hits.append(Hit(severity, message, rule, guess))
+    def hit(self, severity: str, message: str, guess: bool = False, rule: str = "destructive_command", path: str = "",
+            checked: bool = False) -> None:
+        self.hits.append(Hit(severity, message, rule, guess, path, checked))
 
     # -- lists, pipelines, compounds ----------------------------------------------
     def seq(self, seq: Seq, env: Env, stdin: str) -> str:
         out: list[str] = []
         before = ""
-        outer = env.maybe
+        outer, known = env.maybe, self.absent
+        missing = ""        # the file that the pipeline about to run only runs without
         for pipe, op in seq.items:
+            self.absent = known | {missing} if missing else known
             env.maybe = outer or before in ("||", "&&")
             old_cwds = list(env.cwds)
+            self.tested = None
             result = self.pipeline(pipe, env, stdin)
+            test = self.guard(pipe)
+            # `a || [ -f x ] || b` and `a && [ -f x ] || b` can reach b another way.
+            missing = test[0] if test and op == test[1] and before != "||" and (op == "&&" or before != "&&") else ""
             if env.cwds != old_cwds and op not in ("&&",) and env.vars.get("-e") is None:
                 env.cwds = (env.cwds + [c for c in old_cwds if c not in env.cwds])[:4]     # the cd may have failed
             out.append(result)
             before = op
-        env.maybe = outer
+        env.maybe, self.absent = outer, known
         return "".join(out)[:MAX_TEXT]
 
     def pipeline(self, pipe: Pipeline, env: Env, stdin: str) -> str:
@@ -199,9 +249,15 @@ class Shell:
             for w in node.words:
                 self.expand(w, env)
             was, env.maybe = env.maybe, True
-            for block in node.blocks:
+            known, missing = self.absent, ""
+            for i, block in enumerate(node.blocks):
+                # `if [ ! -f x ]; then ...`: the body, not an `elif` or `else`, runs only without x.
+                self.absent = known | {missing} if i == 1 and missing else known
+                self.tested = None
                 out += self.seq(block, env, stdin)
-            env.maybe = was
+                if i == 0 and node.kind == "if" and len(block.items) == 1 and (test := self.guard(block.items[0][0])):
+                    missing = test[0] if test[1] == "&&" else ""
+            env.maybe, self.absent = was, known
         elif node.kind == "for":
             items = [f for w in node.words for f in self.expand(w, env)]
             for item in items[:40] if items else [US]:
@@ -210,10 +266,23 @@ class Shell:
                 for block in node.blocks:
                     out += self.seq(block, env, stdin)
         elif node.kind == "test":
-            for w in node.words:
-                self.expand(w, env)
+            self.existence_test([f for w in node.words for f in self.expand(w, env)], env)
         self.save(outs, out, env)
         return out
+
+    def existence_test(self, words: list[str], env: Env) -> None:
+        """Note a test that asks only whether one file exists, and which way round."""
+        negated = bool(words) and plain(words[0]) == "!"
+        words = words[1:] if negated else words
+        if len(words) == 2 and words[0] in ("-f", "-e", "-s") and (path := self.where(words[1], env)):
+            self.tested = (path, negated)
+
+    def guard(self, pipe: Pipeline) -> tuple[str, str] | None:
+        """For a pipeline that was such a test: (the file, the operator that runs what follows only if it is missing)."""
+        if self.tested is None or len(pipe.commands) != 1:
+            return None
+        path, negated = self.tested
+        return path, "&&" if negated != pipe.negated else "||"
 
     def fork_bomb(self, node: Compound) -> None:
         stack = [node.blocks[0]]
@@ -246,13 +315,78 @@ class Shell:
                 for f in self.expand(r.target, env):
                     if r.op == ">&" and re.fullmatch(r"\d+-?|-", f):
                         continue
-                    self.write(f, env)
+                    self.write(f, env, append=r.op == ">>")
                     outs.append((f, r.op == ">>"))
         return stdin, outs
 
-    def write(self, target: str, env: Env) -> None:
+    def env_lost(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = (), blank: bool = False) -> None:
+        """Replacing something git can't give back and nothing makes again.
+
+        A `.env` file with values in it (`cp .env.example .env`), a settings file or document in the
+        home folder (`echo x > ~/.gitconfig`), or any file that is emptied (`blank`: `: > data.csv`).
+        """
+        if env.remote or unknown(target):
+            return
+        blank = blank or [plain(s) for s in sources] == ["/dev/null"]
+        for cwd in env.cwds:
+            full = self.paths.resolve(plain(target), cwd)
+            if not full:
+                continue
+            source = self.paths.resolve(plain(sources[0]), cwd) if len(sources) == 1 and not unknown(sources[0]) else None
+            names = [full]
+            if sources and os.path.isdir(real(full)):
+                names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
+            for name in names:
+                dotenv = gitstate.env_file(posixpath.basename(name))
+                inside = self.paths.in_workspace(name)
+                if not inside and (self.paths.temp(name) or not self.paths.in_home(name)):
+                    continue
+                own = not inside and name.startswith(self.paths.home + "/") and gitstate.users_own(name[len(self.paths.home) + 1:])
+                emptied = blank and not (inside and gitstate.rebuilt(posixpath.relpath(name, self.paths.workspace)))
+                if not (dotenv or own or emptied) or name in self.asked:
+                    continue
+                # `[ -f .env ] || cp .env.example .env`: the usual first run, which copies only if there is none.
+                if name in self.absent and len(sources) == 1 and "example" in posixpath.basename(plain(sources[0])):
+                    continue
+                path, origin = real(name), real(source) if source else None
+                worth = gitstate.has_values(path, origin) if dotenv and not (own or emptied) else gitstate.has_content(path, origin)
+                if not worth or gitstate.holds(path, self.written.get(path)):
+                    continue
+                if not self.ask_git(gitstate.recoverable, path):
+                    what = "the values in it" if dotenv else "what is in it"
+                    how = "Empties" if blank else "Replaces"
+                    self.asked.add(name)        # one question about one file
+                    self.hit("high", f"{how} {posixpath.basename(name)}, and git can't bring back {what}", checked=True)
+                    return
+
+    def overwrites(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = ()) -> None:
+        """Remember that the old content of `target` would be replaced (see precious.py)."""
+        if env.remote or unknown(target):
+            return
+        for cwd in env.cwds:
+            full = self.paths.resolve(plain(target), cwd)
+            if not full or full in self.absent or len(self.over) >= 200:     # `[ -f x ] || cp y x`
+                continue
+            names = [full]
+            if sources and os.path.isdir(real(full)):
+                names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
+            self.over.extend((cwd, name) for name in names)
+
+    def write(self, target: str, env: Env, append: bool = False, edits: bool = False,
+              sources: tuple[str, ...] | list[str] = ()) -> None:
+        """`edits`: the program changes the file in place. `sources`: what `cp` puts there."""
+        if not append and not edits:
+            self.overwrites(target, env, sources)
+            self.env_lost(target, env, sources)
+        if not append:      # appending loses nothing
+            self.note("write", env, self.paths.posix(target))
         self.acts = self.acts or plain(target) not in ("/dev/null", "/dev/stdout", "/dev/stderr")
         self.cred_text.append(show(target))
+        if not env.remote and not unknown(target) and len(self.created) < 50:
+            for cwd in env.cwds:
+                full = self.paths.resolve(plain(target), cwd)
+                if full and not os.path.lexists(real(full)):
+                    self.created.append(real(full))
         for cwd in env.cwds:
             if v := self.paths.write(target, cwd):
                 self.hit(v[0], f"{v[1]} ({show(target)})")
@@ -263,6 +397,10 @@ class Shell:
             path = self.where(name, env)
             if path:
                 self.files[path] = (self.files.get(path, "") if append else "") + text
+                if UN in text:
+                    self.downloads.add(path)
+                elif not append and not env.maybe:
+                    self.downloads.discard(path)        # written over with something else
 
     def where(self, name: str, env: Env) -> str | None:
         return None if unknown(name) or not env.cwds else self.paths.resolve(plain(name), env.cwds[0])
@@ -271,7 +409,7 @@ class Shell:
         path = self.where(name, env)
         if path is None:
             return KEY if is_secret(name) else UQ
-        return self.files.get(path, KEY if is_secret(path) else UQ)
+        return self.files.get(path, KEY if is_secret(path) else UN if dl.holds(self, path) else UQ)
 
     # -- expansion ----------------------------------------------------------------------
     def value(self, name: str, env: Env) -> str | None:
@@ -538,6 +676,10 @@ class Shell:
             if old:
                 env.vars[name] = old
         self.save(outs, out, env)
+        if outs and _prints_nothing(fields):
+            for name, append in outs:
+                if not append:
+                    self.env_lost(name, env, blank=True)
         return "" if outs else out
 
     def names(self, word: Word) -> list[str]:
@@ -552,6 +694,8 @@ class Shell:
     def run(self, fields: list[str], env: Env, stdin: str, bent: bool = False) -> str:
         """Look at one program and its final arguments. Returns what it would print, as far as that is known."""
         from .programs import run_program
+        if fields and plain(fields[0]) in ("test", "["):
+            self.existence_test(fields[1:-1] if plain(fields[0]) == "[" else fields[1:], env)
         self.tick()
         self.depth += 1
         if self.depth > 25:
@@ -564,11 +708,13 @@ class Shell:
     def trial(self, fields: list[str], env: Env, stdin: str) -> list[Hit]:
         """What running this would report, without reporting it."""
         kept, self.hits = self.hits, []
+        asked, changes, over = set(self.asked), len(self.changes), len(self.over)
         try:
             self.run(fields, env.fork(), stdin)
             return self.hits
         finally:
-            self.hits = kept
+            self.hits, self.asked = kept, asked
+            del self.changes[changes:], self.over[over:]
 
     # -- files that hold code -------------------------------------------------------------
     def load(self, name: str, env: Env) -> tuple[str, bool] | None:
@@ -600,6 +746,7 @@ class Shell:
         kind = kind or next((k for k in ("python", "node", "ruby", "perl", "php") if k in shebang), "sh")
         kept, self.hits = self.hits, []
         steps, uncalled = self.steps, dict(self.uncalled)
+        outer, self.from_disk = self.from_disk, self.from_disk or disk
         try:
             inner = env.fork(args=[name] + args, calls=env.calls + 1, vars={})
             if env.calls > 6:
@@ -612,10 +759,10 @@ class Shell:
                 out = UQ
             found = self.hits
         finally:
-            self.hits = kept
+            self.hits, self.from_disk = kept, outer
         if disk:        # a long but ordinary script must not use up the budget for the command itself
             self.steps, self.uncalled = steps, uncalled
-        self.hits.extend(h for h in found if not disk or (h.severity == "critical" and not h.guess))
+        self.hits.extend(h for h in found if not disk or h.checked or (h.severity == "critical" and not h.guess))
         return out
 
 

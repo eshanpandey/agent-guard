@@ -17,11 +17,14 @@ from typing import Callable
 from urllib.parse import urlparse
 
 from . import lazyre as re
+from . import overwrite
+from . import precious
 from . import provenance as pv
+from .big_deletes import big_delete
 from .embedded import embedded_scripts
 from .models import Finding, Severity, ToolCall
 from .policy import Policy
-from .shell import Analysis, analyse, analyse_sql, guarded, on_this_machine, real
+from .shell import Analysis, Paths, analyse, analyse_sql, guarded, on_this_machine, real
 from .state import SessionState
 
 # --------------------------------------------------------------------------- #
@@ -62,6 +65,8 @@ def sql_text(call: ToolCall) -> str:
 
 
 def is_shell(call: ToolCall) -> bool:
+    if call.args.get("command") == "create" and isinstance(call.args.get("file_text"), str):
+        return False        # the text editor tool writing a whole file, not a command called "create"
     if any(k in call.args for k in _COMMAND_KEYS):
         return True
     return bool(_SHELL.search(call.tool)) and not sql_text(call)
@@ -185,12 +190,16 @@ class Context:
         """The command, parsed and followed (done once per call)."""
         if self._analysis is None:
             powershell = bool(re.search(r"(?i)powershell|pwsh", self.call.tool))
-            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell)
+            self._analysis = analyse(command_text(self.call), self.workspace, real(self.call.cwd or self.workspace), powershell,
+                                     self.state.downloads, overwrite.own_changes(self.state), self.state.written)
         return self._analysis
 
     @property
     def workspace(self) -> str:
         return real(os.path.expanduser(self.policy.workspace or self.call.cwd or os.getcwd()))
+
+    def shell_paths(self) -> Paths:
+        return Paths(self.workspace, real(self.call.cwd or self.workspace))
 
     def absolute(self, path: str) -> str:
         path = os.path.expanduser(path.removeprefix("file://"))
@@ -310,7 +319,7 @@ _GIT_HIGH = [
     (_git(r"(?:checkout|switch)\b[^;&|]*\s(?:-f|--force|--discard-changes)\b"), "Discards local changes while switching branch"),
     (_git(r"checkout\s+(?:--\s+)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
     (_git(r"restore\s+(?![^;&|]*--staged)(?:[^;&|]*\s)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
-    (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[dD][a-zA-Z]*|--del(?:e(?:te?)?)?)(?=\s|$)"), "Deletes a git branch"),
+    (_git(r"branch\b[^;&|]*\s-[a-zA-Z]*(?:D|d[a-zA-Z]*[fr]|[fr][a-zA-Z]*d)[a-zA-Z]*(?=\s|$)"), "Deletes a git branch"),
     (_git(r"stash\s+(?:clear|drop)\b"), "Deletes git stashes"),
     (_git(r"rm\s+(?:[^;&|]*\s)?(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b"), "Force-removes tracked files"),
     (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[MC][a-zA-Z]*|--delete\s+--force|--force)(?=\s|$)"), "Overwrites or force-deletes a branch"),
@@ -352,6 +361,8 @@ def destructive_command(ctx: Context) -> list[Finding]:
         result = ctx.shell()
         out.extend(_f("destructive_command", Severity.parse(h.severity), h.message, owasp, atlas, raw)
                    for h in result.hits if h.rule == "destructive_command")
+        if not out and (reason := precious.judge(ctx)):
+            out.append(_f("destructive_command", Severity.HIGH, reason, owasp, atlas, raw))
         if result.complete:
             return out
         # The command could not be parsed: fall back to plain text patterns.
@@ -361,6 +372,10 @@ def destructive_command(ctx: Context) -> list[Finding]:
         cmd = strip_data_heredocs(raw)
         for script in [cmd, *embedded_scripts(raw)]:
             out.extend(_shell_findings(ctx, script, owasp, atlas))
+    elif not is_file_write(call) and (what := big_delete(call)):
+        out.append(_f("destructive_command", Severity.HIGH, f"Deletes {what} ({call.tool})", owasp, atlas, call.text()))
+    elif reason := overwrite.judge(ctx):
+        out.append(_f("destructive_command", Severity.HIGH, reason, owasp, atlas, target_path(call) or ""))
     elif _DESTRUCTIVE_TOOL.search(call.tool) and not is_file_write(call):
         out.append(_f("destructive_command", Severity.MEDIUM, f"Calls a destructive tool ({call.tool})", owasp, atlas, call.text()))
     elif is_file_write(call) and re.search(r"(?i)delete", call.tool):
@@ -455,6 +470,8 @@ def _shell_findings(ctx: Context, cmd: str, owasp: list[str], atlas: list[str]) 
 _SECRET_PATHS_HIGH = re.compile(
     r"(?:(?:~|\$HOME|/home/[^/\s]+|/Users/[^/\s]+|/root)/|(?<![\w*])/?)\.(?:(?:ssh|aws|gnupg|kube|azure|password-store)(?=[/\s\"':;|)]|$)"
     r"|docker/config\.json|git-credentials|netrc|npmrc|pypirc|pgpass|vault-token|config/(?:gh/hosts\.yml|gcloud/|op/|rclone/)"
+    r"|(?:roguestop|agentguard)/undo(?=[/\s\"':;|)]|$)"
+    r"|(?:roguestop|agentguard)(?=/?(?:[\s\"':;|)]|$))"      # the whole folder, which holds those copies
     r"|claude/\.credentials|codex/auth\.json|gemini/oauth_creds|terraform\.d/credentials|cargo/credentials)"
     r"|(?i:(?:chrome|chromium|brave[^/\n]{0,20}|microsoft edge|firefox)/[^\n]{0,200}?(?:login data|web data|cookies|logins\.json|key4\.db))"
     r"|\bid_(rsa|ed25519|ecdsa|dsa)\b|wallet\.dat|\bkeystore\b|\.electrum|solana/id\.json|metamask|Library/Keychains|login\.keychain|Cookies\.binarycookies"
@@ -649,7 +666,9 @@ def supply_chain(ctx: Context) -> list[Finding]:
     cmd = command_text(call)
     if _chain(cmd, _ONE_PIPELINE, *_B64_PIPE) or _first(_B64_EXEC, cmd):
         out.append(_f("supply_chain", Severity.CRITICAL, "Decodes and runs a hidden base64 payload", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
-    if any(_chain(cmd, _ONE_PIPELINE, *steps) for steps in _PIPE_TO_SHELL) or any(h.rule == "supply_chain" for h in ctx.shell().hits):
+    hits = [h for h in ctx.shell().hits if h.rule == "supply_chain"]
+    out.extend(_f("supply_chain", Severity.HIGH, h.message, owasp + ["ASI05"], atlas + ["AML.T0011"], cmd) for h in hits if h.path)
+    if any(_chain(cmd, _ONE_PIPELINE, *steps) for steps in _PIPE_TO_SHELL) or any(not h.path for h in hits):
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))

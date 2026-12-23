@@ -29,6 +29,31 @@ _COMBINE = re.compile(r"(?i)\[(?:System\.)?IO\.Path\]::Combine\s*(?=\()")
 _DELETE_METHOD = re.compile(r"(?i)\.Delete\(\s*(\$true|1)?\s*\)")
 _PATH_OF = re.compile(r"(?i)\.(?:FullName|PSPath)\b")
 _PATH_IN_TEXT = re.compile(r"(?i)\$\(\s*(\$\w+)(?:\.(?:FullName|PSPath))?\s*\)")
+# Printing a variable is not running it, but the shell reader takes `$r.Content` on its own for a command. It is
+# rewritten to `echo` only in a command with nothing that could run or write what the variable holds, and only
+# when the value is shown or searched. Everything else is read as before.
+_CAN_RUN = re.compile(
+    r"(?i)\b(iex|icm|invoke(?!-(?:webrequest|restmethod)\b)[\w-]*|start(?:-\w+)?|powershell|pwsh|cmd|bash|sh|zsh|wsl|ssh|node|deno|bun|py|mshta|ruby|perl"
+    r"|php|scriptblock|executioncontext|(?:set|new)-alias|sal|nal|set-content|add-content|out-file|sc|ac|tee(?:-object)?)\b"
+    r"|\bpython[\d.]*\b(?!\s+-m\s+json\.tool\b)|-outf\w*|\.invoke|::"
+    r"|(?:^|[;\n|{(=])[ \t]*[&.][ \t]*[$('\"{]"
+    r"|>(?!\s*(?:\$null\b|&\d))"
+    r"|-(?:outv\w*|ov|pv|pipelinev\w*)\b"         # keeps the value in another variable
+)
+# Every stage of the pipe has to be one that only shows or reshapes text. A script block, a backtick or a
+# variable in a stage's arguments is not looked into, and a pipe that carries on at the next line isn't excused.
+_DISPLAY = (
+    r"(?:select-string|sls|select-object|select|convertfrom-json|convertto-json|format-list|format-table"
+    r"|fl|ft|out-host|out-string|measure-object|python[\d.]*[ \t]+-m[ \t]+json\.tool)(?![\w.\\/-])"
+)
+_SHOWN = re.compile(
+    r"(?i)\$\{?[\w:]+\}?(?:\.\w+\b(?!\())*"
+    r"(?:\.Substring\((?:\s|\d|,|\$\w+(?:\.\w+)*\.Length\b|\[Math\]::Min\b|[()])*\))?"
+    r"(?:[ \t]*\|[ \t]*" + _DISPLAY + r"""(?:[^|;&\r\n{}()`$'"]|'[^'\r\n]*'|"[^"\r\n$`]*")*)*"""
+    r"[ \t]*(?=$|;|\r?\n(?![\s]*[|#<)}]))"
+)
+# `"$($r.Length)"` reads a property; written as a command it would look like running what `$r` holds.
+_PROPERTY = re.compile(r"\$\(\s*(\$\{?[\w:]+\}?(?:\.\w+)+)\s*\)")
 _HERE = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
 BLOCK = "block:"       # marks the script block of ForEach-Object, handed over as hex so that no quoting can break it
 
@@ -126,6 +151,10 @@ def flatten(s: str, depth: int = 0) -> str:
     out: list[str] = []
     phrases: set[str] = set()       # variables that hold one text with spaces in it: PowerShell never splits those into words
     i, start, first = 0, True, ""
+    # `[Math]::Min` only picks a number. Inside a block or bracket (depth > 0) the whole command isn't in view.
+    quiet = (depth == 0 and "$" in s and not _CAN_RUN.search(s.replace("[Math]::Min", ""))
+             # Nor with a script block or a bracket left open over lines: what happens to its output is further on.
+             and "{" not in s.replace("${", "") and all(x.count("(") == x.count(")") for x in s.split("\n")))
     looks = 2_000_000       # characters to cross looking for closing brackets: an unclosed one crosses the whole text
     while i < len(s):
         c = s[i]
@@ -222,9 +251,11 @@ def flatten(s: str, depth: int = 0) -> str:
         elif c in "'\"":
             end = _string(s, i)
             text = s[i:end]
-            out.append(_quoted(text))
+            out.append(_PROPERTY.sub(r"$(echo \1)", _quoted(text)) if quiet and text[:1] == '"' else _quoted(text))
             i, start, first = end, False, first or text
         elif c == "$" and (m := _VAR.match(s, i)):
+            if start and quiet and _SHOWN.match(s, i):
+                out.append("echo ")
             out.append(f'"{_var(m)}"' if not start and (m.group(2) or m.group(4)).lower() in phrases else _var(m))
             i, start, first = m.end(), False, first or "$"
             if m := _PATH_OF.match(s, i):

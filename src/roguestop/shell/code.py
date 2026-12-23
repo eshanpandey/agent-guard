@@ -376,7 +376,7 @@ class Python:
             path = _text(first[0])
             self.sh.cred_text.append(path)
             if isinstance(mode, str) and any(c in mode for c in "wax+"):
-                self.sh.write(path, self.env)
+                self.sh.write(path, self.env, edits="w" not in mode)
         elif name in ("exec", "eval") and isinstance(first[0], (str, bytes)):
             text = first[0] if isinstance(first[0], str) else first[0].decode("utf-8", "replace")
             if self.depth < 6:

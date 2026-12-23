@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from typing import Callable, Iterator
 
 from .models import Decision, Finding, Severity, Verdict
+from .policy import forget_seen, seen_unattended, unattended_env
 
 LONGEST = 8.0       # the most ROGUESTOP_DEADLINE can ask for: later than the agent's own limit is no backstop
 SECONDS = 6.0       # leaves room to start Python, which takes a second or more on a slow Windows machine
@@ -53,7 +54,11 @@ def monitoring() -> bool:
 
 
 def unchecked() -> Verdict:
-    return Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
+    """A question, or a refusal when the policy says nobody is there to answer one."""
+    verdict = Verdict(Decision.ASK, [Finding("not_checked", Severity.HIGH, MESSAGE)])
+    if seen_unattended() or unattended_env():
+        verdict.decision, verdict.unattended, verdict.unanswered = Decision.BLOCK, True, True
+    return verdict
 
 
 @contextmanager
@@ -67,6 +72,7 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
             os._exit(code)      # `finally` blocks and `except Exception` must not turn this back into an allow
 
     note_mode("")
+    forget_seen()
     limit = seconds()
     if hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread():
         # A signal also interrupts a single slow regular expression, which a thread would have to wait for.
