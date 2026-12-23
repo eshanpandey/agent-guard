@@ -17,6 +17,17 @@ from .models import Decision, Finding, Severity, Verdict
 
 LONGEST = 8.0       # the most ROGUESTOP_DEADLINE can ask for: later than the agent's own limit is no backstop
 SECONDS = 6.0       # leaves room to start Python, which takes a second or more on a slow Windows machine
+# Without signals (Windows) the timer can't stop a pattern that is in the middle of matching, and some
+# patterns take seconds on text this much longer. So a longer command is not checked at all: it is asked about.
+LONGEST_COMMAND = 10_000
+TOO_LONG = "Too long to check in time on Windows, so it has not been checked"
+_blunt = False      # True while a hook runs under a timer that can't interrupt
+
+
+def too_long(command: str) -> bool:
+    return _blunt and len(command) > LONGEST_COMMAND
+
+
 MESSAGE = "Took too long to check this call, so it has not been checked"
 
 
@@ -67,6 +78,7 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, before)
     else:       # Windows
+        global _blunt
         answering = threading.Lock()        # one of the two answers, never both
 
         def late() -> None:
@@ -76,9 +88,11 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
         timer = threading.Timer(limit, late)
         timer.daemon = True
         timer.start()
+        _blunt = True
         try:
             yield
         finally:
+            _blunt = False
             if answering.acquire(blocking=False):
                 timer.cancel()
             else:

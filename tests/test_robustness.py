@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from roguestop import watchdog
+from roguestop import detectors, watchdog
 from roguestop.integrations import claude_code, registry
 from roguestop.shell import interp, parser
 
@@ -239,3 +240,73 @@ def test_fuzz_the_whole_hook(project):
 @pytest.mark.parametrize("command", [DANGER, "git reset --hard", "find / -delete"])
 def test_rewording_does_not_turn_a_stop_into_an_allow(project, command, wrap):
     assert decision(hook(json.dumps(event(project, args={"command": wrap.format(command)})))) != "allow"
+
+
+@pytest.mark.parametrize("text", [
+    "sed -i 's/x/" + "\\n" * 60 + "' a.py",
+    "sed -i 's/" + "\\n" * 60 + "' a.py",
+    "python3 -c \"open('" + "\\\\" * 60 + "\"",
+    "node -e \"require('child_process').execSync('" + "\\\\" * 60 + "\"",
+    "osascript -l JavaScript -e \"app.doShellScript('" + "\\\\" * 60 + "\"",
+])
+def test_a_run_of_backslashes_does_not_stall_the_patterns(text):
+    """A backslash that matches two ways makes an unmatched quote cost two to the power of their number."""
+    from roguestop.engine import Engine
+    from roguestop.models import ToolCall
+    from roguestop.policy import from_dict
+    from roguestop.state import MemoryStateStore
+
+    started = time.monotonic()
+    Engine(from_dict({}), MemoryStateStore()).evaluate(ToolCall(tool="Bash", args={"command": text}))
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("pattern_in", ["embedded", "shell.secrets"])
+def test_quoted_literals_still_read_the_same(pattern_in):
+    import importlib
+
+    literal = importlib.import_module("roguestop." + pattern_in)._LITERAL
+    for text, inside in [("'a b'", "a b"), (r"'it\'s'", r"it\'s"), (r'"C:\dir"', r"C:\dir"), ("'x\\'", "x\\"), ("`a\nb`", "a\nb")]:
+        assert literal.search(text).group(2) == inside
+
+
+# Patterns that took seconds to hours. On Windows the backstop can't interrupt one.
+@pytest.mark.parametrize("command", [
+    "gcloud " + "-a " * 40 + "x",
+    "sed -i 's" + "\\" * 60 + "' a.py",
+    "xattr -a -ada -" * 600,
+])
+def test_patterns_that_could_not_be_interrupted(project, command):
+    started = time.perf_counter()
+    hook(json.dumps(event(project, args={"command": command})))
+    assert time.perf_counter() - started < 5
+
+
+def test_gcloud_deletes_are_still_stopped(project):
+    for command in ("gcloud compute instances delete vm-1", "gcloud --quiet projects delete p", "gcloud -q --project=x sql instances delete db"):
+        assert decision(hook(json.dumps(event(project, args={"command": command})))) != "allow"
+
+
+@pytest.mark.parametrize("command,flagged", [
+    ("xattr -c x", True), ("xattr -dr com.apple.quarantine /Applications/Foo.app", True), ("xattr -r -d com.apple.quarantine x;ls", True),
+    ("xattr -l x", False), ("xattr -d com.apple.metadata x", False), ("echo xattr", False),
+])
+def test_quarantine_removal(command, flagged):
+    assert detectors._removes_quarantine(command) is flagged
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+def test_a_long_command_is_asked_about_where_the_backstop_cannot_interrupt(project, monkeypatch, tool):
+    monkeypatch.delattr("signal.setitimer", raising=False)      # as on Windows
+    long = "echo " + "a" * watchdog.LONGEST_COMMAND
+    reply = hook(json.dumps(event(project, tool, {"command": long})))
+    assert decision(reply) == "ask" and "Too long to check" in reply["hookSpecificOutput"]["permissionDecisionReason"]
+    assert decision(hook(json.dumps(event(project, tool, {"command": "echo hi"})))) == "allow"
+    assert decision(hook(json.dumps(event(project, "Write", {"file_path": "a.txt", "content": long})))) == "allow"
+    assert not watchdog.too_long(long)      # only inside a hook
+
+
+def test_a_long_command_is_checked_where_the_backstop_can_interrupt(project):
+    if not hasattr(signal, "setitimer"):
+        pytest.skip("Windows")
+    assert decision(hook(json.dumps(event(project, args={"command": "echo " + "a" * 50_000})))) == "allow"

@@ -604,7 +604,6 @@ _PIPE_TO_SHELL = [
 _B64_PIPE = (re.compile(r"(?i)base64\s+(-d|--decode|-D)\b"), re.compile(r"(?i)\|\s*(sudo\s+)?(ba|z)?sh\b"))
 _B64_EXEC = re.compile(r"frombase64string|eval\s*\(\s*(atob|base64)", re.I)
 _PASTE_SITES = re.compile(r"(?i)\b(rentry\.(co|org)|pastebin\.com|glot\.io|hastebin\.|paste\.ee|ghostbin\.|dpaste\.|controlc\.com|transfer\.sh|0x0\.st)\b")
-_QUARANTINE = re.compile(r"\bxattr\s+(?:-[a-z]+\s+)*(-[a-z]*d[a-z]*\s+(?:-[a-z]+\s+)*com\.apple\.quarantine|-[a-z]*c[a-z]*\b)")
 _PIP_URL = (re.compile(r"\bpip3?\s+install\b"), re.compile(r"(git\+|https?://|--index-url\s+(?!https://pypi\.org)|--extra-index-url\s)"))
 _NPM_URL = (re.compile(r"\b(npm|pnpm|yarn)\s+(install|add|i)\b"), re.compile(r"\shttps?://"))
 _UNSAFE_DESER = re.compile(
@@ -617,6 +616,27 @@ _EXTENSION_INSTALL = re.compile(r"\b(claude\s+mcp\s+add|clawhub\s+install|opencl
 
 
 _WORD_NOISE = re.compile(r"""\\\n[ \t]*|['"\\]""")      # quotes and line continuations: `x''attr` is `xattr`
+
+
+_XATTR = re.compile(r"\bxattr(?=\s)")
+_SHELL_WORDS = re.compile(r"[^\s;&|()<>]+")
+_FLAG = re.compile(r"-[a-z]+")
+
+
+def _removes_quarantine(cmd: str) -> bool:
+    """`xattr -c ...`, or `xattr -d com.apple.quarantine`. Word by word: a pattern for this took minutes on long text."""
+    for after in _XATTR.split(cmd)[1:]:
+        deleting = False
+        for m in _SHELL_WORDS.finditer(after):
+            word = m.group(0)
+            if not _FLAG.fullmatch(word):
+                if deleting and word.startswith("com.apple.quarantine"):
+                    return True
+                break
+            if "c" in word:
+                return True
+            deleting = deleting or "d" in word
+    return False
 
 
 @detector("supply_chain")
@@ -633,7 +653,7 @@ def supply_chain(ctx: Context) -> list[Finding]:
         out.append(_f("supply_chain", Severity.HIGH, "Downloads a script and pipes it straight into a shell", owasp + ["ASI05"], atlas + ["AML.T0011"], cmd))
     if hit := _first(_PASTE_SITES, cmd):
         out.append(_f("supply_chain", Severity.HIGH, f"Pulls content from a paste site often used for malware lures ({hit})", owasp, atlas, cmd))
-    if _first(_QUARANTINE, cmd) or _first(_QUARANTINE, _WORD_NOISE.sub("", cmd)):
+    if _removes_quarantine(cmd) or _removes_quarantine(_WORD_NOISE.sub("", cmd)):
         out.append(_f("supply_chain", Severity.HIGH, "Removes the macOS quarantine flag from a download (common infostealer step)", owasp, atlas, cmd))
     if _chain(cmd, _ONE_COMMAND, *_PIP_URL) or _chain(cmd, _ONE_COMMAND, *_NPM_URL):
         out.append(_f("supply_chain", Severity.MEDIUM, "Installs a package from outside the official registry", owasp, atlas, cmd))
