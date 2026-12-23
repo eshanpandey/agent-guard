@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from roguestop import watchdog
 from roguestop.integrations import claude_code, registry
 from roguestop.shell import interp, parser
 
@@ -134,6 +135,26 @@ def test_out_of_time_asks_instead_of_letting_the_call_through(project, name):
         assert decision(reply) == "ask" and "not been checked" in reply["hookSpecificOutput"]["permissionDecisionReason"]
     else:
         assert "not been checked" in reply["systemMessage"]
+
+
+@pytest.mark.parametrize("agent", ["claude-code", "cursor"])
+def test_out_of_time_while_reading_the_policy_still_answers_at_once(project, agent):
+    # 4 MB of policy takes longer to read than the deadline. Reading it again to answer would double the wait.
+    (Path(project) / ".roguestop.yaml").write_text("allowed_domains:\n" + "  - example.com\n" * 260_000)
+    env = {**os.environ, "ROGUESTOP_DEADLINE": "1", "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
+    raw = event(project) if agent == "claude-code" else {
+        "hook_event_name": "beforeShellExecution", "conversation_id": "s", "cwd": project, "command": DANGER}
+    started = time.perf_counter()
+    done = subprocess.run([sys.executable, "-m", "roguestop.cli", "hook", agent], input=json.dumps(raw), env=env,
+                          capture_output=True, text=True, timeout=30)
+    assert time.perf_counter() - started < 5
+    assert '"ask"' in done.stdout or '"deny"' in done.stdout
+
+
+@pytest.mark.parametrize("set_to,used", [("", 6), ("2", 2), ("599", 8), ("inf", 8), ("nan", 6), ("-1", 6), ("x", 6)])
+def test_the_deadline_cannot_be_set_past_the_agents_own_limit(monkeypatch, set_to, used):
+    monkeypatch.setenv("ROGUESTOP_DEADLINE", set_to)
+    assert watchdog.seconds() == used
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs pipes and /dev/zero")

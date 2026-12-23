@@ -15,6 +15,7 @@ from typing import Callable, Iterator
 
 from .models import Decision, Finding, Severity, Verdict
 
+LONGEST = 8.0       # the most ROGUESTOP_DEADLINE can ask for: later than the agent's own limit is no backstop
 SECONDS = 6.0       # leaves room to start Python, which takes a second or more on a slow Windows machine
 MESSAGE = "Took too long to check this call, so it has not been checked"
 
@@ -24,7 +25,20 @@ def seconds() -> float:
         set_to = float(os.environ.get("ROGUESTOP_DEADLINE", ""))
     except ValueError:
         return SECONDS
-    return set_to if 0 < set_to < 600 else SECONDS
+    return min(set_to, LONGEST) if set_to > 0 else SECONDS
+
+
+_mode = ""          # the policy's mode, once it has been read
+
+
+def note_mode(mode: str) -> None:
+    global _mode
+    _mode = mode
+
+
+def monitoring() -> bool:
+    """True only if the policy was read and says `monitor`. Reading it now could take as long again."""
+    return _mode == "monitor"
 
 
 def unchecked() -> Verdict:
@@ -41,6 +55,7 @@ def deadline(give_up: Callable[[], int]) -> Iterator[None]:
         finally:
             os._exit(code)      # `finally` blocks and `except Exception` must not turn this back into an allow
 
+    note_mode("")
     limit = seconds()
     if hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread():
         # A signal also interrupts a single slow regular expression, which a thread would have to wait for.
