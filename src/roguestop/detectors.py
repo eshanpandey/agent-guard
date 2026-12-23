@@ -318,7 +318,7 @@ _GIT_HIGH = [
     (_git(r"(?:checkout|switch)\b[^;&|]*\s(?:-f|--force|--discard-changes)\b"), "Discards local changes while switching branch"),
     (_git(r"checkout\s+(?:--\s+)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
     (_git(r"restore\s+(?![^;&|]*--staged)(?:[^;&|]*\s)?\.(?=\s|$|[;&|'\"])"), "Discards every uncommitted change in the folder"),
-    (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[dD][a-zA-Z]*|--del(?:e(?:te?)?)?)(?=\s|$)"), "Deletes a git branch"),
+    (_git(r"branch\b[^;&|]*\s-[a-zA-Z]*(?:D|d[a-zA-Z]*[fr]|[fr][a-zA-Z]*d)[a-zA-Z]*(?=\s|$)"), "Deletes a git branch"),
     (_git(r"stash\s+(?:clear|drop)\b"), "Deletes git stashes"),
     (_git(r"rm\s+(?:[^;&|]*\s)?(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b"), "Force-removes tracked files"),
     (_git(r"branch\b[^;&|]*\s(?:-[a-zA-Z]*[MC][a-zA-Z]*|--delete\s+--force|--force)(?=\s|$)"), "Overwrites or force-deletes a branch"),

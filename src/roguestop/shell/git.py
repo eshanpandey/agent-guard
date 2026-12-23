@@ -303,7 +303,7 @@ _BRANCH_VALUE = ("--format", "--sort", "--contains", "--no-contains", "--merged"
 
 
 def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
-    delete = force = overwrite = move = False
+    delete = force = overwrite = move = remote = False
     ops: list[str] = []
     it = iter(args)
     for a in it:
@@ -314,7 +314,7 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
             names = [head] if head in _BRANCH_LONG else [n for n in _BRANCH_LONG if n.startswith(head)]
             if len(names) != 1:
                 if unknown(a) and fnmatch.fnmatchcase("--delete", "".join("*" if c in UNKNOWN else c for c in a)):
-                    delete = True
+                    delete = force = True     # an unknown ending may as well be --delete --force
                 continue
             name = names[0]
             if name == "--help":
@@ -326,12 +326,16 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
                 delete = name == "--delete"
             elif name in ("--force", "--no-force"):
                 force = name == "--force"
+            elif name in ("--remotes", "--no-remotes"):
+                remote = name == "--remotes"
             elif name in ("--move", "--copy"):
                 move = True
         elif a.startswith("-") and len(a) > 1:
             if "h" in a:
                 return
-            delete = delete or "d" in a or "D" in a or unknown(a[1:2])
+            delete = delete or "d" in a or "D" in a or unknown(a[1:])
+            force = force or "D" in a or unknown(a[1:])
+            remote = remote or "r" in a
             overwrite = overwrite or "M" in a or "C" in a
             move = move or "m" in a or "c" in a
             force = force or "f" in a
@@ -339,8 +343,13 @@ def branch(sh: "Shell", args: list[str], env: "Env", stdin: str) -> None:
                 next(it, None)
         else:
             ops.append(a)
-    if delete:
+    # `git branch -d` alone is left to git, which refuses a branch whose commits are not merged.
+    if delete and (force or remote):
         sh.hit("high", "Deletes a git branch")
+    elif delete and any(UU in o for o in ops):
+        sh.hit("high", "Deletes a git branch, with options only known at run time", guess=True)
+    elif delete:
+        return
     elif overwrite or force:
         sh.hit("high", "Overwrites or force-deletes a branch")
     elif any(o[:1] == UU for o in ops):
