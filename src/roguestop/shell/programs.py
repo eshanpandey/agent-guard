@@ -5,16 +5,17 @@ from __future__ import annotations
 import base64
 import binascii
 import fnmatch
-import re
 import shlex
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from .. import lazyre as re
 from . import code as code_rules
 from .git import run_git
-from .interp import Env, decode, printf
+from .interp import TEMP_VARS, Env, decode, printf
 from .marks import COMMA, GLOBS, KEY, TOKEN, UN, UNKNOWN, UQ, US, UU, plain, show, unknown
 from .parser import ansi_c
+from .powershell import BLOCK
 from .secrets import SECRETS, carried, code_sends, prints_credential, read_names, send_rules
 from .tables import (COMMAND_OPTION, DATA, FILTERS, GIT_READ_ONLY, HIDDEN_NAMES, OTHER_CODE, POWERSHELLS, PYTHON, READ_ONLY, RULES, SHELLS, SQL_CLIENTS, WRAPPERS)
 
@@ -72,12 +73,12 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
     if unknown(word) or any(g in word for g in GLOBS):
         return hidden_program(sh, word, args, env, stdin)
     raw = plain(word)
-    name = base_name(raw)
+    name = base_name(raw[1:] if re.match(r"=[A-Za-z]", raw) else raw)      # zsh: `=rm` is the full path of rm
     if env.funcs and raw in env.funcs and env.calls < 12:
         node = env.funcs[raw]
         sh.uncalled.pop(id(node), None)
         saved = env.args, env.calls
-        env.args, env.calls = [raw] + args, env.calls + 1
+        env.args, env.calls = (saved[0][:1] if saved[0] else ["bash"]) + args, env.calls + 1      # $0 stays the shell's
         try:
             return sh.seq(node.blocks[0], env, stdin)
         finally:
@@ -116,6 +117,8 @@ def _run_program(sh: "Shell", fields: list[str], env: Env, stdin: str, bent: boo
             return sh.script(raw, args, env, stdin)
     # An unknown program may run another one: `poetry run python -c ...`, `docker exec db rm -rf ...`.
     inner = env.fork(remote="container") if name in ("docker", "podman", "nerdctl", "kubectl", "oc", "docker-compose") else env
+    if name == "nsenter":                # another process's world: its environment may not be ours
+        inner = env.elsewhere()
     tried = 0
     for i, a in enumerate(args):
         if not unknown(a) and known(base_name(a)) and base_name(a) not in ("read", "set", "test", "export", "exec", "eval", "source", ".", "cd"):
@@ -265,6 +268,9 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
         return ""
     recursive = any(s == "/s" or (len(s) > 1 and "-recurse".startswith(s)) for s in switches)
     for t in targets:
+        if registry_delete(sh, t):
+            continue
+        whole = recursive or t in sh.listed     # everything `Get-ChildItem -Recurse` found, one by one
         t = re.sub(r"^\\{1,2}[?.]\\", "", t)                  # \\?\C:\x is C:\x
         t = re.sub(r"(?i)^(?:\$env:(?:userprofile|homepath)|%(?:userprofile|homepath|homedrive%%homepath)%)(?:\\(.*))?$",
                    lambda m: sh.paths.home + ("/" + m.group(1).replace("\\", "/") if m.group(1) else ""), t, flags=re.S)
@@ -274,10 +280,30 @@ def remove_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
         if re.match(r"\\[^\\]", t):
             t = "C:" + t
         t = re.sub(r"%\w+%", UQ, t)
-        if recursive and re.fullmatch(r"[A-Za-z]:[\\/]*(?:\*(?:\.\*)?)?", plain(t)):
+        if whole and re.fullmatch(r"[A-Za-z]:[\\/]*(?:\*(?:\.\*)?|" + US + ")?", plain(t)):
             sh.hit("critical", f"Recursively deletes a whole drive ({show(t)})")
             continue
-        judge_delete(sh, env, t, recursive)
+        judge_delete(sh, env, t, whole)
+    return ""
+
+
+_REGISTRY = re.compile(r"(?i)^(?:Microsoft\.PowerShell\.\w+\\)?(?:(?:Registry::)?(?:HK(?:CU|LM|CR|U|CC)|HKEY_\w+):?|(cert):)(?:[\\/]|$)")
+
+
+def registry_delete(sh: "Shell", target: str) -> bool:
+    """PowerShell reaches the registry and the certificate store through paths, such as `HKCU:\\Software\\x`."""
+    m = _REGISTRY.match(plain(target))
+    if m:
+        sh.hit("high", f"Deletes {'certificates' if m.group(1) else 'registry keys'} ({show(target)})")
+    return bool(m)
+
+
+@handler("remove-itemproperty", "rp", "clear-itemproperty", "clp", "clear-item", "cli")
+def clear_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Registry values. These cmdlets do nothing to ordinary files."""
+    named, dry = cmdlet(args, "path")
+    if not dry:
+        any(registry_delete(sh, p) for p in named.get("path", []))
     return ""
 
 
@@ -354,7 +380,21 @@ def move_item(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> 
     return ""
 
 
-@handler("where-object", "select-object", "sort-object", "foreach-object", "out-null")
+@handler("foreach-object")
+def for_each(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Run the script block for every line that comes in, as `$_`."""
+    blocks = [bytes.fromhex(a[len(BLOCK):]).decode("utf-8", "replace") for a in args if re.fullmatch(BLOCK + "(?:[0-9a-f]{2})*", a)]
+    items = list(dict.fromkeys(ln for ln in stdin.split("\n") if ln))[:40] or [UQ]
+    out = ""
+    for item in items if blocks else []:
+        child = env.fork()
+        child.vars["_"] = [item]
+        for block in blocks:
+            out += sh.text(block, child, powershell=True)
+    return out if blocks else stdin
+
+
+@handler("where-object", "select-object", "sort-object", "out-null")
 def pass_on(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return stdin
 
@@ -364,10 +404,31 @@ def join_path(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> 
     return "/".join(a.rstrip("/\\") for a in options(args)[1]) + "\n"
 
 
-@handler("get-childitem", "gci", "get-item", "dir")
+_LIST_VALUED = ("filter", "include", "exclude", "depth", "attributes", "erroraction", "ea", "errorvariable", "stream")
+
+
+@handler("get-childitem", "gci", "get-item", "gi", "dir")
 def list_items(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
-    ops = options(args)[1] or ["."]
-    return "\n".join(o.rstrip("/\\") + "/" + US for o in ops) + "\n"
+    folders: list[str] = []
+    deep = False
+    it = iter(args)
+    for a in it:
+        key = a[1:].lower() if re.fullmatch(r"-[A-Za-z]+", a) else ""
+        if key in ("path", "literalpath", "lp", "pspath"):
+            folders[:0] = [next(it, "")]
+        elif key and any(v.startswith(key) for v in _LIST_VALUED) and key not in ("a", "e", "f"):
+            next(it, "")
+        elif key:
+            deep = deep or "recurse".startswith(key)
+        elif not re.fullmatch(r"/[A-Za-z](?::\S*)?", a):
+            folders.append(a)
+    paths = [p for f in folders[:1] for p in f.split(COMMA) if p] or ["."]        # a second one is the filter
+    if name in ("get-item", "gi"):
+        return "\n".join(paths) + "\n"
+    found = [p.rstrip("/\\") + "/" + US for p in paths]
+    if deep:
+        sh.listed.update(found)
+    return "\n".join(found) + "\n"
 
 
 @handler("unlink", "shred", "rmdir")
@@ -478,7 +539,7 @@ def dd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def permissions(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     recursive = any(re.match(r"-[A-Za-z]*R", o) or o == "--recursive" for o in opts)
-    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") for o in opts) else ops[1:]
+    targets = ops if name in ("setfacl", "xattr") or any(o.startswith("--reference") or re.fullmatch(r"-R?N", o) for o in opts) else ops[1:]      # chmod -N drops a Mac's ACLs
     for op in targets:
         if unknown(op[:1]):
             continue
@@ -528,6 +589,26 @@ def rsync(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return ""
 
 
+@handler("robocopy")
+def robocopy(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """`/MIR` and `/PURGE` empty the destination of whatever the source doesn't have; `/MOVE` empties the source."""
+    args = [slash_option(a) for a in args]
+    opts = {a.lower() for a in args if re.fullmatch(r"/[A-Za-z]+(?::.*)?", a)}
+    ops = [a for a in args if a.lower() not in opts]
+    if "/l" in opts or len(ops) < 2:        # /L only lists what it would do
+        return ""
+    source, dest = ops[:2]
+    if opts & {"/mir", "/purge"}:
+        for cwd in env.cwds:
+            if v := sh.paths.delete(re.sub(r"(?<=[^:/\\])[/\\]+$", "", dest), cwd, True):
+                sh.hit("high" if v[0] == "unknown" else v[0], f"Deletes everything in the destination that is not in the source ({show(dest)})", guess=v[0] == "unknown")
+                break
+    if opts & {"/move", "/mov"}:
+        judge_delete(sh, env, source, "/move" in opts)
+    sh.write(dest, env)
+    return ""
+
+
 @handler("find", "gfind", "fd", "fdfind", "bfs")
 def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     roots = []
@@ -535,8 +616,11 @@ def find(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if name in ("fd", "fdfind"):
         roots = [a for a in options(args)[1][1:2]] or ["."]
     else:
-        while start < len(args) and args[start] in ("-L", "-H", "-P"):
+        while start < len(args) and re.fullmatch(r"-[LHPEXxdsf]+", args[start]):      # -E, -X, -x, -s and -f are BSD's
             start += 1
+            if args[start - 1].endswith("f") and start < len(args):
+                roots.append(args[start])
+                start += 1
         while start < len(args) and args[start][:1] not in ("-", "(", "!"):
             roots.append(args[start])
             start += 1
@@ -700,6 +784,34 @@ def echo(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return (ansi_c(text) if decoded else text) + "\n"
 
 
+@handler("print")
+def print_(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """zsh's echo."""
+    lines = False
+    while args and re.fullmatch(r"-[A-Za-z]*", args[0]) or args[:1] == ["--"]:
+        lines = lines or "l" in args[0]
+        args = args[1:]
+    return ("\n" if lines else " ").join(plain(a) for a in args) + "\n"
+
+
+@handler("mdfind")
+def mdfind(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """macOS search: some unnamed files, from the whole home folder unless -onlyin says where."""
+    root = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-onlyin"), sh.paths.home)
+    return root.rstrip("/") + "/" + US + "\n"
+
+
+@handler("plutil")
+def plutil(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    """Edits a settings file in place, unless -o names another."""
+    out = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "-o"), None)
+    if out and out != "-":
+        sh.write(out, env)
+    elif not out and any(a in ("-remove", "-replace", "-insert", "-convert") for a in args):
+        sh.write(args[-1], env)
+    return UQ
+
+
 @handler("write-output", "write-host")
 def write_output(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     return " ".join(plain(a) for a in args) + "\n"
@@ -722,10 +834,16 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
     valued, skip = WRAPPERS[name]
     if name == "command" and any(re.fullmatch(r"-[pvV]*[vV][pvV]*", a) for a in args[:1]):
         return "/usr/bin/" + args[1] + "\n" if len(args) > 1 and not unknown(args[1]) else UQ
-    inner = env
+    inner = env.elsewhere() if name in ("sudo", "doas", "chroot", "gosu", "su-exec", "systemd-run") else env
     i = 0
     while i < len(args):
         a = args[i]
+        if name == "env" and (a in ("-", "-i", "--ignore-environment") or re.match(r"-[0v]*i|(?:-u|--unset=)(?:TMPDIR|TEMP|TMP)$", a)
+                              or a in ("-u", "--unset") and args[i + 1:i + 2] and args[i + 1] in TEMP_VARS):
+            inner = inner.elsewhere()
+        if name in ("env", "sudo") and (m := re.match(r"(TMPDIR|TEMP|TMP)=(.*)", plain(a), re.S)):
+            inner = inner.fork()
+            inner.vars[m.group(1)] = [m.group(2)]
         if a == "--":
             i += 1
             break
@@ -735,7 +853,7 @@ def run_wrapper(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -
             return sh.text(" ".join([plain(text)] + [shlex.quote(plain(r)) for r in rest]), env.fork(), stdin)
         if name in ("env", "sudo") and (m := re.match(r"(?:-C|-D|--chdir=?)(.*)", a, re.S)):
             where = m.group(1) or (args[i + 1] if i + 1 < len(args) else "")
-            inner = env.fork()
+            inner = inner.fork()
             cd(sh, "cd", [where] if where else [], inner, "")
             i += 1 if m.group(1) else 2
             continue
@@ -814,11 +932,19 @@ def run_powershell(sh: "Shell", args: list[str], env: Env, stdin: str) -> str:
     return sh.text(text, env.fork(), powershell=True) if text.strip(UQ + "- \n") else UQ
 
 
+def slash_option(arg: str) -> str:
+    """`//c` as `/c`: Git Bash would turn a single slash into a path, so there it is doubled."""
+    return arg[1:] if re.fullmatch(r"//[A-Za-z?]+(?::[^/\\]*)?", arg) else arg
+
+
 @handler("cmd")
 def cmd(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    args = [slash_option(a) for a in args]
     for i, a in enumerate(args):
-        if a.lower() in ("/c", "/k", "//c", "//k"):
-            return sh.text(" ".join(plain(x) for x in args[i + 1:]).replace("^", ""), env.fork(), powershell=True)
+        if a.lower() in ("/c", "/k"):
+            rest = [plain(x) for x in args[i + 1:]]
+            rest[1:] = [f'"{x}"' if " " in x and '"' not in x else x for x in rest[1:]]       # the shell took the quotes off
+            return sh.text(" ".join(rest).replace("^", ""), env.fork(), powershell=True)
     return UQ
 
 
@@ -886,7 +1012,7 @@ def wsl(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     if not direct:
         # wsl.exe hands the line to a login shell first, so every `$x` in it is filled in there, where it is empty.
         rest = [re.sub(r"(?<!\\)\$\{?([A-Za-z_]\w*)\}?", lambda m: sh.paths.home if m.group(1) == "HOME" else "", plain(a)) for a in rest]
-    return sh.run(rest, env.fork(), stdin)
+    return sh.run(rest, env.elsewhere(), stdin)
 
 
 @handler("ssh", "mosh", "autossh")
@@ -908,6 +1034,8 @@ _STRING_OPTION = {"su": ("-c", "--command", "--session-command"), "runuser": ("-
 
 @handler("su", "runuser", "script", "sg", "vagrant", "flock", "nix-shell", "nix", "gcloud", "at", "batch")
 def string_runner(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
+    if name in ("su", "runuser", "vagrant", "gcloud"):
+        env = env.elsewhere()
     for i, a in enumerate(args):
         for opt in _STRING_OPTION[name]:
             if a == opt or (len(opt) == 2 and re.fullmatch(r"-[a-z]*c", a) and opt == "-c"):
@@ -1026,7 +1154,7 @@ def awk(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
 def sed(sh: "Shell", name: str, args: list[str], env: Env, stdin: str) -> str:
     opts, ops = options(args)
     for a in args:
-        if m := re.search(r"s(\W)(?:\\.|(?!\1).)*\1((?:\\.|(?!\1).)*)\1[gIp\d]*e", plain(a)):
+        if m := re.search(r"s([^\w\\\n])(?:\\.|(?!\1)[^\\\n]|\\(?=\1))*\1((?:\\.|(?!\1)[^\\\n]|\\(?=\1))*)\1[gIp\d]*e", plain(a)):
             sh.text(m.group(2), env.fork(), lenient=True)
         if m := re.search(r"(?:^|[;{\d$/])\s*e\s+(\S.*)", plain(a)):
             sh.text(m.group(1), env.fork(), lenient=True)
@@ -1067,6 +1195,9 @@ def run_interpreter(sh: "Shell", name: str, args: list[str], env: Env, stdin: st
             if a in ("-W", "-X"):
                 i += 2
                 continue
+        elif kind == "osascript" and a in ("-l", "-s"):      # the language, output flags
+            i += 2
+            continue
         elif kind in ("ruby", "node", "nodejs", "bun", "deno") and a.startswith("-r"):
             i += 2 if a == "-r" else 1
             continue

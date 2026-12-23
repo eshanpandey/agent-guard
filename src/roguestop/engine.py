@@ -8,6 +8,7 @@ from typing import Any
 from . import allow
 from . import detectors as d
 from . import provenance as pv
+from . import watchdog
 from .audit import AuditLog
 from .models import Decision, Finding, Severity, ToolCall, Verdict
 from .policy import Policy
@@ -57,7 +58,10 @@ class Engine:
         ctx = d.Context(call=call, policy=self.policy, state=state)
         findings: list[Finding] = []
         problems: list[str] = []
-        for rule_id, fn in d.REGISTRY.items():
+        unchecked = d.is_shell(call) and watchdog.too_long(d.command_text(call))
+        if unchecked:       # the rules would outlast the agent's time limit, and the call would go through
+            findings.append(Finding("not_checked", Severity.HIGH, watchdog.TOO_LONG))
+        for rule_id, fn in {} if unchecked else d.REGISTRY.items():
             if rule_id in self.policy.disabled_rules:
                 continue
             try:
@@ -66,7 +70,8 @@ class Engine:
                 problems.append(f"the {rule_id} rule failed on this call ({_short(exc)})")
                 continue
             findings.extend(f for f in found if f.rule_id not in self.policy.disabled_rules)
-        findings.extend(d.custom_rules(ctx))
+        if not unchecked:
+            findings.extend(d.custom_rules(ctx))
         findings = _dedupe(findings)
 
         verdict = Verdict(decide(self.policy.mode, findings), findings, problems)
