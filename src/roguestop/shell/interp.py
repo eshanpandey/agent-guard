@@ -82,6 +82,18 @@ class Env:
             self.vars[name] = [value]
 
 
+def _prints_nothing(fields: list[str]) -> bool:
+    """`> f`, `: > f`, `echo > f`, `printf '' > f`, `cat /dev/null > f`: the file is left empty."""
+    if any(unknown(f) for f in fields):
+        return False
+    if not fields or fields[0] in (":", "true"):
+        return True
+    words = [plain(f) for f in fields[1:]]
+    if fields[0] in ("echo", "printf"):
+        return not "".join(w for w in words if not (fields[0] == "echo" and w in ("-n", "-e"))).strip()
+    return fields[0] == "cat" and words == ["/dev/null"]
+
+
 _CONST = {"IFS": " \t\n", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "SHELL": "/bin/bash", "?": "0", "$": "4242",
           "-": "hB", "RANDOM": "4242", "UID": "1000", "EUID": "1000", "BASH": "/bin/bash", "OSTYPE": "linux-gnu", "SECONDS": "1",
           "LINENO": "1", "BASHPID": "4242"}
@@ -108,6 +120,8 @@ class Shell:
         self.tested: tuple[str, bool] | None = None     # the file the last `[ -f x ]` asked about, and was it `! -f`
         self.absent: frozenset[str] = frozenset()       # files that do not exist whenever this part runs
         self.git_answers: dict[tuple, list | None] = {}
+        self.asked: set[str] = set()        # files already asked about by `env_lost`
+        self.over: list[tuple[str, str]] = []   # (folder, file) whose old content a command would replace
         self.created: list[str] = []        # files that a redirect would make new
         self.acts = False                   # something here does more than read
         self.changes: list[tuple] = []      # deletes and overwrites seen, for `roguestop undo` to copy first
@@ -305,10 +319,15 @@ class Shell:
                     outs.append((f, r.op == ">>"))
         return stdin, outs
 
-    def env_lost(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = ()) -> None:
-        """Replacing a `.env` file whose values git can't give back, e.g. `cp .env.example .env`."""
+    def env_lost(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = (), blank: bool = False) -> None:
+        """Replacing something git can't give back and nothing makes again.
+
+        A `.env` file with values in it (`cp .env.example .env`), a settings file or document in the
+        home folder (`echo x > ~/.gitconfig`), or any file that is emptied (`blank`: `: > data.csv`).
+        """
         if env.remote or unknown(target):
             return
+        blank = blank or [plain(s) for s in sources] == ["/dev/null"]
         for cwd in env.cwds:
             full = self.paths.resolve(plain(target), cwd)
             if not full:
@@ -318,24 +337,46 @@ class Shell:
             if sources and os.path.isdir(real(full)):
                 names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
             for name in names:
-                if not gitstate.env_file(posixpath.basename(name)):
+                dotenv = gitstate.env_file(posixpath.basename(name))
+                inside = self.paths.in_workspace(name)
+                if not inside and (self.paths.temp(name) or not self.paths.in_home(name)):
+                    continue
+                own = not inside and name.startswith(self.paths.home + "/") and gitstate.users_own(name[len(self.paths.home) + 1:])
+                emptied = blank and not (inside and gitstate.rebuilt(posixpath.relpath(name, self.paths.workspace)))
+                if not (dotenv or own or emptied) or name in self.asked:
                     continue
                 # `[ -f .env ] || cp .env.example .env`: the usual first run, which copies only if there is none.
                 if name in self.absent and len(sources) == 1 and "example" in posixpath.basename(plain(sources[0])):
                     continue
-                if not self.paths.in_workspace(name) and (self.paths.temp(name) or not self.paths.in_home(name)):
-                    continue
-                path = real(name)
-                if not gitstate.has_values(path, real(source) if source else None) or gitstate.holds(path, self.written.get(path)):
+                path, origin = real(name), real(source) if source else None
+                worth = gitstate.has_values(path, origin) if dotenv and not (own or emptied) else gitstate.has_content(path, origin)
+                if not worth or gitstate.holds(path, self.written.get(path)):
                     continue
                 if not self.ask_git(gitstate.recoverable, path):
-                    self.hit("high", f"Replaces {posixpath.basename(name)}, and git can't bring back the values in it", checked=True)
+                    what = "the values in it" if dotenv else "what is in it"
+                    how = "Empties" if blank else "Replaces"
+                    self.asked.add(name)        # one question about one file
+                    self.hit("high", f"{how} {posixpath.basename(name)}, and git can't bring back {what}", checked=True)
                     return
+
+    def overwrites(self, target: str, env: Env, sources: tuple[str, ...] | list[str] = ()) -> None:
+        """Remember that the old content of `target` would be replaced (see precious.py)."""
+        if env.remote or unknown(target):
+            return
+        for cwd in env.cwds:
+            full = self.paths.resolve(plain(target), cwd)
+            if not full or full in self.absent or len(self.over) >= 200:     # `[ -f x ] || cp y x`
+                continue
+            names = [full]
+            if sources and os.path.isdir(real(full)):
+                names = [posixpath.join(full, posixpath.basename(plain(s))) for s in sources]
+            self.over.extend((cwd, name) for name in names)
 
     def write(self, target: str, env: Env, append: bool = False, edits: bool = False,
               sources: tuple[str, ...] | list[str] = ()) -> None:
         """`edits`: the program changes the file in place. `sources`: what `cp` puts there."""
         if not append and not edits:
+            self.overwrites(target, env, sources)
             self.env_lost(target, env, sources)
         if not append:      # appending loses nothing
             self.note("write", env, self.paths.posix(target))
@@ -635,6 +676,10 @@ class Shell:
             if old:
                 env.vars[name] = old
         self.save(outs, out, env)
+        if outs and _prints_nothing(fields):
+            for name, append in outs:
+                if not append:
+                    self.env_lost(name, env, blank=True)
         return "" if outs else out
 
     def names(self, word: Word) -> list[str]:
@@ -663,11 +708,13 @@ class Shell:
     def trial(self, fields: list[str], env: Env, stdin: str) -> list[Hit]:
         """What running this would report, without reporting it."""
         kept, self.hits = self.hits, []
+        asked, changes, over = set(self.asked), len(self.changes), len(self.over)
         try:
             self.run(fields, env.fork(), stdin)
             return self.hits
         finally:
-            self.hits = kept
+            self.hits, self.asked = kept, asked
+            del self.changes[changes:], self.over[over:]
 
     # -- files that hold code -------------------------------------------------------------
     def load(self, name: str, env: Env) -> tuple[str, bool] | None:

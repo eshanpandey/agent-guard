@@ -30,6 +30,7 @@ class Analysis:
     ran_downloads: list[str] = field(default_factory=list)  # those of them this command runs
     created: list[str] = field(default_factory=list)     # files a redirect would make new
     changes: list[tuple] = field(default_factory=list)   # deletes and overwrites, see Shell.note
+    over: list[tuple[str, str]] = field(default_factory=list)   # (folder, file) that would be replaced
 
 
 def analyse_sql(text: str, workspace: str, cwd: str) -> list[Hit]:
@@ -69,4 +70,4 @@ def analyse(command: str, workspace: str, cwd: str, powershell: bool = False,
         complete = False
     return Analysis(shell.hits, "\n".join(shell.cred_text), complete, shell.uploads, shell.web_calls, complete and bool(shell.ran) and not shell.acts,
                     sorted(shell.downloads)[-MAX_KEPT:], [h.path for h in shell.hits if h.path], shell.created,
-                    shell.changes)
+                    shell.changes, over=shell.over)

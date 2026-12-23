@@ -1,8 +1,8 @@
-"""A write tool putting a new `.env` file over one whose content would then be gone for good.
+"""A write tool putting new text over a file whose content would then be gone for good.
 
-Agents rewrite files all day, so only `.env` files are asked about: they hold values that exist
-nowhere else and a rewrite from memory gets them wrong. Every other file is copied by undo without
-a question. For a `.env` file it takes all of these: most of the content disappears, git can't give
+Agents rewrite files all day, so few are asked about: `.env` files and other data (see precious.py),
+files of the user's outside the project, and any file that would be left empty. Every other
+file is copied by undo without a question. For these it takes all of the following: most of the content disappears, git can't give
 it back, and the agent did not write it itself in this session.
 """
 
@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import collections
 import os
+import posixpath
 from typing import TYPE_CHECKING
 
 from . import gitstate
 from . import lazyre as re
+from . import precious
 from .models import ToolCall
 from .shell import real
 
@@ -81,7 +83,18 @@ def judge(ctx: "Context") -> str | None:
     """The reason to ask before this write, or None."""
     new = new_content(ctx.call)
     path = _path(ctx.call) if new is not None else None
-    if not path or not gitstate.env_file(os.path.basename(path)) or not os.path.isfile(path):
+    if not path or not os.path.isfile(path):
+        return None
+    where = ctx.shell_paths()
+    spelled = where.posix(path)
+    inside = where.in_workspace(spelled)
+    if not inside and (not where.in_home(spelled) or where.temp(spelled)):
+        return None         # system files are judged by their path, in other rules
+    dotenv = gitstate.env_file(os.path.basename(path))
+    data = precious.data_file(posixpath.relpath(spelled, where.workspace if inside else where.home))
+    emptied = new.strip() in ("", "{}", "[]") and not (inside and gitstate.rebuilt(os.path.relpath(path, ctx.workspace)))
+    # A file of the user's outside the project is not one an agent rewrites in the course of its work.
+    if not (dotenv or data or emptied or not inside) or _AGENT_NOTES.search(spelled):
         return None
     old = _read(path)
     if old is None:     # too big to compare: only a much smaller file counts
@@ -93,13 +106,6 @@ def judge(ctx: "Context") -> str | None:
         if not counted or ctx.state.written.get(path) == gitstate.digest(old):
             return None
         how = f"{counted[0]} of its {counted[1]} lines would be lost"
-    where = ctx.shell_paths()
-    spelled = where.posix(path)
-    inside = where.in_workspace(spelled)
-    if not inside and not where.in_home(spelled):
-        return None         # system files are judged by their path, in other rules
-    if _AGENT_NOTES.search(spelled) or (not inside and where.temp(spelled)):
-        return None
     if inside and gitstate.rebuilt(os.path.relpath(path, ctx.workspace)):
         return None
     back = gitstate.recoverable(path)

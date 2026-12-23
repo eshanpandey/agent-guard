@@ -133,6 +133,7 @@ def _keep(sh: "Shell", target: str, env: "Env", folder: str = "") -> None:
         return
     if folder and not plain(target).startswith("/"):
         target = folder.rstrip("/") + "/" + target
+    sh.overwrites(target, env)
     sh.env_lost(target, env)
     sh.note("write", env, sh.paths.posix(target))     # an existing file is replaced: undo copies it first
     if path := sh.where(target, env):
