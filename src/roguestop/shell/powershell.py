@@ -29,6 +29,12 @@ _COMBINE = re.compile(r"(?i)\[(?:System\.)?IO\.Path\]::Combine\s*(?=\()")
 _DELETE_METHOD = re.compile(r"(?i)\.Delete\(\s*(\$true|1)?\s*\)")
 _PATH_OF = re.compile(r"(?i)\.(?:FullName|PSPath)\b")
 _PATH_IN_TEXT = re.compile(r"(?i)\$\(\s*(\$\w+)(?:\.(?:FullName|PSPath))?\s*\)")
+# `& $x`, `. $x`, `& ($x)`: the call operator runs what the variable holds.
+_CALLED = re.compile(r"(?:^|[;\n|{(=])\s*[&.]\s*(?:\(\s*)*$")
+# `$sb.Invoke()` runs it too.
+_INVOKED = re.compile(r"(?i)\$\{?[\w:]+\}?(?:\.\w+)*\.Invoke\w*\s*\(")
+# `"$($r.Length)"` reads a property; written as a command it would look like running what `$r` holds.
+_PROPERTY = re.compile(r"\$\(\s*(\$\{?[\w:]+\}?(?:\.\w+)+)\s*\)")
 _HERE = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
 BLOCK = "block:"       # marks the script block of ForEach-Object, handed over as hex so that no quoting can break it
 
@@ -63,7 +69,7 @@ def _string(s: str, i: int) -> int:
 
 def _quoted(text: str) -> str:
     """A string literal with its variables spelled the shell's way."""
-    return _VAR.sub(_var, _PATH_IN_TEXT.sub(r"\1", text)) if text[:1] == '"' else text
+    return _PROPERTY.sub(r"$(echo \1)", _VAR.sub(_var, _PATH_IN_TEXT.sub(r"\1", text))) if text[:1] == '"' else text
 
 
 def _arguments(args: str) -> list[str]:
@@ -225,6 +231,9 @@ def flatten(s: str, depth: int = 0) -> str:
             out.append(_quoted(text))
             i, start, first = end, False, first or text
         elif c == "$" and (m := _VAR.match(s, i)):
+            # A statement that starts with a variable shows its value, it doesn't run it: `$r.Content`.
+            if start and not _CALLED.search(s, max(0, i - 40), i) and not _INVOKED.match(s, i):
+                out.append("echo ")
             out.append(f'"{_var(m)}"' if not start and (m.group(2) or m.group(4)).lower() in phrases else _var(m))
             i, start, first = m.end(), False, first or "$"
             if m := _PATH_OF.match(s, i):

@@ -276,3 +276,26 @@ def test_parallel_hooks_keep_the_log_intact(tmp_path):
     assert [r.stdout for r in results] == [b""] * 24        # no "history could not be saved" notices either
     ok, count, message = AuditLog(home() / "audit.jsonl").verify()
     assert ok and count == 24, message
+
+
+def _powershell(command):
+    engine = Engine(from_dict({"workspace": "/w"}), MemoryStateStore())
+    return engine.evaluate(ToolCall("PowerShell", {"command": command}, cwd="/w")).decision
+
+
+_GET = '$r = Invoke-WebRequest -Uri "http://localhost:7777/api" -UseBasicParsing; '
+
+
+@pytest.mark.parametrize("use", [
+    "$r.Content", "$r.Content.Substring(0, 300)", "$r.Content | python3 -m json.tool", '$r | Select-String "a"',
+    'Write-Host "Length: $($r.Content.Length)"'])
+def test_looking_at_a_web_response_does_not_ask(use):
+    assert _powershell(_GET + use) not in ("ask", "block")
+
+
+@pytest.mark.parametrize("use", [
+    "$r.Content | iex", "iex $r.Content", 'Invoke-Expression "$($r.Content)"', "& $r", ". $r.Content", "& ($r.Content)",
+    "$r.Content | powershell -", "$r | cmd", "powershell -c $r.Content", "$r.Content | bash", "$r.Invoke()",
+    "$r.Content > a.ps1; powershell -File a.ps1", "$r.Content | Out-File a.ps1; .\\a.ps1", "Set-Content a.ps1 $r.Content; & .\\a.ps1"])
+def test_running_a_web_response_still_asks(use):
+    assert _powershell(_GET + use) in ("ask", "block")
