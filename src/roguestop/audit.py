@@ -13,12 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import stat
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
+
+from . import lazyre as re
 
 if TYPE_CHECKING:
     from .models import ToolCall, Verdict

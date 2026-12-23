@@ -1,4 +1,4 @@
-"""A small, forgiving parser for POSIX/Bash command lines.
+"""A small, forgiving parser for POSIX/Bash command lines, with the zsh forms people type on a Mac.
 
 It keeps what the rules need (words with their quoting, pipelines, redirections, heredocs, loops,
 functions, substitutions) and skips what they don't. It accepts more than Bash does, because reading
@@ -8,9 +8,9 @@ shell would refuse to run that command too.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
+from .. import lazyre as re
 from .marks import ACTIVE, TILDE, UQ, UU
 from .powershell import flatten
 
@@ -77,11 +77,13 @@ _NAME = re.compile(r"[A-Za-z_]\w*")
 _ASSIGN = re.compile(r"([A-Za-z_]\w*)(\[[^\]\n]*\])?(\+?)=")
 _FUNC = re.compile(r"([A-Za-z_:.][\w:.-]*)[ \t]*\([ \t]*\)")
 _REDIR = re.compile(r"(?:\d+|\{\w+\}|&)?(<<<|<<-|<<|<>|<&|>&|>>|>\||<|>)")
-_RESERVED = re.compile(r"(if|then|elif|else|fi|while|until|do|done|for|select|case|esac|function|in|\{|\}|!|\[\[)(?=[\s;|&()<>]|$)")
+_RESERVED = re.compile(r"(if|then|elif|else|fi|while|until|do|done|for|select|foreach|end|always|case|esac|function|in|\{|\}|!|\[\[)(?=[\s;|&()<>]|$)")
 _PARAM_OP = re.compile(r":[-=?+]|[-=?+]|##?|%%?|//|/|\^\^?|,,?|@|:")
 _ANSI = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)", re.S)
 _ESC = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v"}
 MAX_DEPTH = 40
+SHORT = "\0short"        # in a list's stop words: a command right after a finished one, with no `;`, also ends it
+_FOREACH = re.compile(r"foreach[ \t]+\w+[ \t]*\(")
 
 
 def ansi_c(text: str) -> str:
@@ -107,6 +109,7 @@ class Parser:
         self.ps = powershell
         self.depth = depth
         self.pending: list[tuple[Redir, str, bool, bool]] = []
+        self.braces = 0      # open `{` blocks: zsh lets `}` end one without a `;` before it
 
     def parse(self) -> Seq:
         return self.seq(frozenset(), None, top=True)
@@ -228,6 +231,8 @@ class Parser:
                 elif op in (";", "&"):
                     self.i += 1
                 out.items.append((pipe, op))
+                if not op and SHORT in stops and self.i > before and not self.reserved() in stops and self.i < self.n and self.s[self.i] not in ")|":
+                    break
                 if self.i == before:
                     self.i += 1
         except Unterminated as err:
@@ -267,23 +272,25 @@ class Parser:
             node = Compound("subshell", [self.seq(frozenset(), ")")])
             self.i += 1
         elif word == "{":
-            self.i += 1
-            node = Compound("group", [self.seq(frozenset("}"), None)])
-            self.i += 1
+            node = Compound("group", [self.brace_block()])
+            self.blanks()
+            if self.reserved() == "always":      # zsh: { try } always { clean up }
+                self.i += 6
+                self.gap()
+                if self.reserved() == "{":
+                    node.blocks.append(self.brace_block())
         elif word == "if":
-            node = Compound("if")
-            while word != "fi":
-                self.i += len(word)
-                node.blocks.append(self.seq(frozenset(("then", "elif", "else", "fi")), None))
-                word = self.reserved()
-            self.i += 2
+            node = self.if_block()
         elif word in ("while", "until"):
             self.i += len(word)
-            cond = self.seq(frozenset(("do",)), None)
-            self.i += 2
-            node = Compound("loop", [cond, self.seq(frozenset(("done",)), None)])
-            self.i += 4
-        elif word in ("for", "select"):
+            cond = self.seq(frozenset(("do", SHORT)), None)
+            if self.reserved() == "do":
+                self.i += 2
+                node = Compound("loop", [cond, self.seq(frozenset(("done",)), None)])
+                self.i += 4
+            else:
+                node = Compound("loop", [cond, self.short_body()])
+        elif word in ("for", "select") or word == "foreach" and _FOREACH.match(self.s, self.i) and not self.ps:
             node = self.for_loop(word)
         elif word == "case":
             node = self.case()
@@ -309,6 +316,41 @@ class Parser:
             if not self.redirect(node.redirs):
                 return node
 
+    def brace_block(self) -> Seq:
+        self.i += 1
+        self.braces += 1
+        try:
+            body = self.seq(frozenset("}"), None)
+        finally:
+            self.braces -= 1
+        self.i += 1
+        return body
+
+    def short_body(self) -> Seq:
+        """The body of a zsh `if` or loop written without then, do or fi: one command or a `{ block }`."""
+        return Seq([(self.pipeline(), "")])
+
+    def if_block(self) -> Compound:
+        node = Compound("if")
+        word = "if"
+        while word != "fi":
+            self.i += len(word)
+            condition = word in ("if", "elif")
+            node.blocks.append(self.seq(frozenset(("then", "elif", "else", "fi") + ((SHORT,) if condition else ())), None))
+            word = self.reserved()
+            if condition and word not in ("then", "elif", "else", "fi"):      # zsh: if [[ x ]] { a } elif [[ y ]] { b } else { c }
+                node.blocks.append(self.short_body())
+                self.blanks()
+                word = self.reserved()
+                if word == "else":
+                    self.i += 4
+                    self.gap()
+                    node.blocks.append(self.short_body())
+                if word != "elif":
+                    return node
+        self.i += 2
+        return node
+
     def function_body(self, name: str) -> Compound:
         self.gap()
         return Compound("func", [Seq([(Pipeline([self.command()]), "")])], name=name)
@@ -317,6 +359,7 @@ class Parser:
         self.i += len(word)
         self.blanks()
         node = Compound("for")
+        short = False
         if self.at("(("):
             end = self.s.find("))", self.i)
             if end < 0:
@@ -327,7 +370,21 @@ class Parser:
                 node.name = m.group(0)
                 self.i = m.end()
             self.gap()
-            if self.reserved() == "in":
+            if self.at("("):              # zsh: for x (a b c) command
+                short = True
+                self.i += 1
+                while True:
+                    self.gap()
+                    if self.i >= self.n:
+                        raise Unterminated(")")
+                    if self.at(")"):
+                        self.i += 1
+                        break
+                    start = self.i
+                    node.words.append(self.word())
+                    if self.i == start:
+                        self.i += 1
+            elif self.reserved() == "in":
                 self.i += 2
                 while True:
                     self.blanks()
@@ -350,9 +407,12 @@ class Parser:
             node.blocks.append(self.seq(frozenset(("done",)), None))
             self.i += 4
         elif self.reserved() == "{":
-            self.i += 1
-            node.blocks.append(self.seq(frozenset("}"), None))
-            self.i += 1
+            node.blocks.append(self.brace_block())
+        elif word == "foreach":
+            node.blocks.append(self.seq(frozenset(("end",)), None))
+            self.i += 3
+        elif short:
+            node.blocks.append(self.short_body())
         return node
 
     def case(self) -> Compound:
@@ -413,6 +473,8 @@ class Parser:
                 continue
             c = self.s[self.i]
             if c == "&":
+                return cmd
+            if c == "}" and self.braces and cmd.words and self.reserved() == "}":
                 return cmd
             if c == "(":              # syntax error in Bash; read past it
                 self.i += 1
